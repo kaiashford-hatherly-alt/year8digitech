@@ -1,0 +1,2346 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zombie Spreadsheet Defense</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+        margin: 0;
+      }
+      @keyframes screenShake {
+        0% { transform: translate3d(0, 0, 0); }
+        20% { transform: translate3d(-4px, 2px, 0); }
+        40% { transform: translate3d(4px, -1px, 0); }
+        60% { transform: translate3d(-3px, -2px, 0); }
+        80% { transform: translate3d(3px, 2px, 0); }
+        100% { transform: translate3d(0, 0, 0); }
+      }
+      @keyframes zombieBob {
+        0% { transform: translateY(-50%) translateY(0); }
+        50% { transform: translateY(-50%) translateY(-3px); }
+        100% { transform: translateY(-50%) translateY(0); }
+      }
+      @keyframes waveCardIn {
+        0% { opacity: 0; transform: translate(-50%, -20px) scale(0.95); }
+        100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      }
+      .screen-shake {
+        animation: screenShake 0.28s ease-in-out;
+      }
+      .zombie-bob {
+        animation: zombieBob 1.2s ease-in-out infinite;
+      }
+      .wave-card {
+        animation: waveCardIn 0.32s ease-out;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-presets="react">
+      const { useState, useEffect, useRef } = React;
+      const createRoot = ReactDOM.createRoot;
+      const makeIcon = (label) => ({ size = 16, className = '', ...rest }) => (
+        <span
+          {...rest}
+          className={className}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: size,
+            height: size,
+            fontSize: Math.max(10, Math.round(size * 0.7)),
+            lineHeight: 1,
+            fontWeight: 700,
+          }}
+        >
+          {label}
+        </span>
+      );
+      const Pickaxe = makeIcon('P');
+      const Shield = makeIcon('S');
+      const Skull = makeIcon('K');
+      const Table = makeIcon('T');
+      const Zap = makeIcon('Z');
+      const Target = makeIcon('G');
+      const ShoppingCart = makeIcon('C');
+      const FileText = makeIcon('F');
+      const AlertTriangle = makeIcon('!');
+      const Send = makeIcon('>');
+      const CheckSquare = makeIcon('☑');
+      const List = makeIcon('•');
+      const Bold = makeIcon('𝐁');
+      const Type = makeIcon('Y');
+      const CheckCircle2 = makeIcon('+');
+      const XCircle = makeIcon('x');
+      const Italic = makeIcon('𝘐');
+      const Underline = makeIcon('U̲');
+      const AlignLeft = makeIcon('≡');
+      const AlignCenter = makeIcon('≣');
+      const AlignRight = makeIcon('☰');
+
+
+// --- GAME CONFIG ---
+const TICK_RATE = 1000; 
+
+const THREAT_WAVES = [
+  { level: 1, name: "Shuffler", avatar: "🧟", counter: "ammo", reqAmmo: 20, reqInfluence: 0, speed: 0.8, penalty: 0.12, traitKey: "shamble", traitText: "Shambling: slow but relentless." },
+  { level: 2, name: "Crawler", avatar: "🧟‍♀️", counter: "ammo", reqAmmo: 45, reqInfluence: 0, speed: 1.0, penalty: 0.15, traitKey: "sprinter", traitText: "Sprinter: closes distance faster." },
+  { level: 3, name: "Screamer", avatar: "🧟‍♂️", counter: "hybrid", reqAmmo: 60, reqInfluence: 8, speed: 1.2, penalty: 0.2, traitKey: "cunning", traitText: "Cunning: pressure on influence." },
+  { level: 4, name: "Armored Brute", avatar: "🧌", counter: "ammo", reqAmmo: 125, reqInfluence: 0, speed: 1.5, penalty: 0.24, traitKey: "armored", traitText: "Armored: soaks extra ammo." },
+  { level: 5, name: "Necro Clerk", avatar: "🧛", counter: "influence", reqAmmo: 0, reqInfluence: 30, speed: 1.7, penalty: 0.28, traitKey: "manipulator", traitText: "Manipulator: harder to calm." },
+  { level: 6, name: "Siege Titan", avatar: "👹", counter: "hybrid", reqAmmo: 230, reqInfluence: 45, speed: 2.0, penalty: 0.34, traitKey: "titan", traitText: "Titan: punishes weak prep." },
+];
+
+const ITEMS_LIST = ["Wood", "Stone", "Iron", "Gold", "Wheat", "Seeds", "Water", "Nails"];
+const LEDGER_STAGE_THRESHOLDS = [0, 90, 220, 390, 610, 880, 1200, 1570, 1990, 2460, 2980, 3550, 4170, 4840, 5560, 6330, 7150, 8020, 8940, 9910];
+const LEDGER_STAGE_LEDGERS_REQUIRED = [0, 2, 4, 6, 9, 12, 15, 19, 23, 27, 32, 37, 43, 49, 55, 62, 69, 76, 84, 92];
+const DOC_STAGE_DOCS_REQUIRED = [0, 2, 4, 6, 8, 10, 13, 16, 19, 22, 26, 30, 34, 38, 43, 48, 53, 58, 64, 70];
+const DOC_STAGE_SHEET_REQUIRED = [5, 5, 6, 6, 7, 7, 8, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const DOC_STAGE_NAMES = [
+  "Dispatch Basics", "Keyword Accuracy", "Formatting Drill", "Structured Memo", "Priority Notice",
+  "Public Briefing", "Incident Recap", "Risk Bulletin", "Action Summary", "Press Control",
+  "Policy Snapshot", "Rapid Guidance", "Escalation Memo", "Audience Shift", "Counter Misinformation",
+  "Recovery Protocol", "Ops Digest", "Executive Brief", "Crisis Briefing", "Master Comms"
+];
+const DOC_STAGE_SUMMARIES = [
+  "Title + core keyword.",
+  "Two-keyword inclusion with clean title.",
+  "Bold and list formatting under constraints.",
+  "Phrase-accurate memo writing.",
+  "Action-focused communication.",
+  "Public-safe status framing.",
+  "Cause/effect recap writing.",
+  "Risk language and mitigation format.",
+  "Checklist and action-item clarity.",
+  "Boss-tier publication quality.",
+  "Policy messaging accuracy.",
+  "Fast concise updates with tone control.",
+  "Escalation language precision.",
+  "Adjust message to audience type.",
+  "Rebuttal and correction writing.",
+  "Recovery sequencing communication.",
+  "Operational digest compression.",
+  "Executive summary discipline.",
+  "Complex crisis synthesis.",
+  "Final communication mastery."
+];
+const FORMULA_HELP = [
+  { token: "=", meaning: "Start a formula." },
+  { token: "SUM", meaning: "Total a range: SUM(B2:B5)." },
+  { token: "AVERAGE", meaning: "Mean value: AVERAGE(B2:B5)." },
+  { token: "ROUND", meaning: "Limit decimals: ROUND(value,1)." },
+  { token: "IF", meaning: "Logic branch: IF(test, yes, no)." }
+];
+const SHEET_MENU_ITEMS = ["File", "Edit", "View", "Insert", "Format", "Data", "Tools", "Help"];
+const SHEET_STAGE_MILESTONES = [1, 5, 10, 15, 20];
+const DEFAULT_AUTOMATION_PROFILE = {
+  autoItems: false,
+  autoQtyRows: 0,
+  autoValueColumn: false,
+  autoFormulaPrimer: false,
+  autoTotals: false
+};
+const SHEET_ACTION_LABELS = {
+  boldHeaders: "Bold header row",
+  highlightTotals: "Highlight totals rows",
+  borders: "Apply borders",
+  currencyFormat: "Currency format on value column",
+  chartInserted: "Insert column chart (A2:B5)"
+};
+const normalizeEntry = (value) => (value ?? "").toString().toUpperCase().replace(/\s/g, '');
+const isBossWave = (waveIdx) => ((waveIdx + 1) % 5 === 0);
+const getLedgerLevelFromProgress = (eggCount, completedLedgers) => {
+  let nextLevel = 1;
+  for (let i = 0; i < LEDGER_STAGE_THRESHOLDS.length; i++) {
+    if (eggCount >= LEDGER_STAGE_THRESHOLDS[i] && completedLedgers >= LEDGER_STAGE_LEDGERS_REQUIRED[i]) nextLevel = i + 1;
+  }
+  return nextLevel;
+};
+const getDocLevelFromProgress = (completedDocs, maxSheetStage) => {
+  let nextLevel = 1;
+  for (let i = 0; i < DOC_STAGE_DOCS_REQUIRED.length; i++) {
+    if (completedDocs >= DOC_STAGE_DOCS_REQUIRED[i] && maxSheetStage >= DOC_STAGE_SHEET_REQUIRED[i]) nextLevel = i + 1;
+  }
+  return nextLevel;
+};
+const getVisibleSheetColumns = (stageLevel) => {
+  if (stageLevel <= 2) return ["B"];
+  if (stageLevel <= 5) return ["A", "B"];
+  return ["A", "B", "C"];
+};
+const getVisibleSheetRows = (stageLevel) => {
+  if (stageLevel === 1) return [1, 2];
+  if (stageLevel === 2) return [1, 2, 3];
+  if (stageLevel === 3) return [1, 2, 3, 4];
+  if (stageLevel === 4) return [1, 2, 3, 4, 5];
+  if (stageLevel === 5) return [1, 2, 3, 4, 5, 6];
+  if (stageLevel <= 9) return [1, 2, 3, 4, 5, 6, 7];
+  return [1, 2, 3, 4, 5, 6, 7, 8];
+};
+const gridCellSort = (a, b) => {
+  const aCol = a.replace(/\d+/g, '');
+  const bCol = b.replace(/\d+/g, '');
+  const aRow = Number(a.replace(/[^\d]/g, ''));
+  const bRow = Number(b.replace(/[^\d]/g, ''));
+  if (aRow !== bRow) return aRow - bRow;
+  return aCol.localeCompare(bCol);
+};
+const getThreatStrengthScore = (state = {}) => {
+  const ammo = state.ammo || 0;
+  const influence = state.influence || 0;
+  const passiveEggRate = state.passiveEggRate || 0;
+  const passiveAmmoRate = state.passiveAmmoRate || 0;
+  const passiveInfluenceRate = state.passiveInfluenceRate || 0;
+  const sheetsCompleted = state.sheetsCompleted || 0;
+  const docsCompleted = state.docsCompleted || 0;
+  const maxSheetStageCleared = state.maxSheetStageCleared || 1;
+  return (
+    (ammo * 0.0035) +
+    (influence * 0.008) +
+    (passiveEggRate * 1.5) +
+    (passiveAmmoRate * 16) +
+    (passiveInfluenceRate * 24) +
+    (sheetsCompleted * 0.45) +
+    (docsCompleted * 2.2) +
+    (maxSheetStageCleared * 10)
+  );
+};
+const getThreatForWave = (waveIdx, state = {}) => {
+  const base = THREAT_WAVES[waveIdx % THREAT_WAVES.length];
+  const waveNumber = waveIdx + 1;
+  const cycle = Math.floor(waveIdx / THREAT_WAVES.length);
+  const waveScale = 1 + (waveNumber * 0.105) + (cycle * 0.34);
+  const adaptiveScale = 1 + Math.min(4.6, getThreatStrengthScore(state) / 145);
+  const combinedScale = waveScale * adaptiveScale;
+  const reqAmmo = Math.max(12, Math.ceil((base.reqAmmo || 0) * combinedScale));
+  const reqInfluence = Math.max(0, Math.ceil((base.reqInfluence || 0) * (1 + (combinedScale * 0.92))));
+  const speed = Math.min(6.8, base.speed * (1 + (waveNumber * 0.022) + (adaptiveScale * 0.16)));
+  const penalty = Math.min(0.78, base.penalty + (waveNumber * 0.0045) + (cycle * 0.014));
+  return {
+    ...base,
+    name: cycle === 0 ? base.name : `${base.name} Mk${cycle + 1}`,
+    tier: cycle + 1,
+    reqAmmo,
+    reqInfluence,
+    speed,
+    penalty
+  };
+};
+const applySheetAutomation = (job, automationProfile = DEFAULT_AUTOMATION_PROFILE) => {
+  const profile = { ...DEFAULT_AUTOMATION_PROFILE, ...automationProfile };
+  const nextJob = {
+    ...job,
+    target: { ...job.target },
+    prefill: { ...job.prefill },
+    hints: { ...job.hints },
+    lockedCells: [...job.lockedCells]
+  };
+  const locked = new Set(nextJob.lockedCells);
+  const notes = [];
+  const lockTargetCell = (cell) => {
+    if (!(cell in nextJob.target)) return false;
+    nextJob.prefill[cell] = nextJob.target[cell];
+    locked.add(cell);
+    delete nextJob.target[cell];
+    delete nextJob.hints[cell];
+    return true;
+  };
+
+  if (profile.autoQtyRows > 0) {
+    const qtyCells = Object.keys(nextJob.target)
+      .filter(cell => {
+        const row = Number(cell.replace(/[^\d]/g, ''));
+        return cell.startsWith("B") && row >= 2 && row <= 5 && !normalizeEntry(nextJob.target[cell]).startsWith("=");
+      })
+      .sort(gridCellSort);
+    const qtyToFill = Math.min(profile.autoQtyRows, qtyCells.length);
+    let qtyFilled = 0;
+    qtyCells.slice(0, qtyToFill).forEach(cell => {
+      if (lockTargetCell(cell)) qtyFilled += 1;
+    });
+    if (qtyFilled > 0) notes.push(`Row Fill copied ${qtyFilled} quantity cell${qtyFilled > 1 ? "s" : ""}.`);
+  }
+
+  if (profile.autoValueColumn) {
+    const valueCells = Object.keys(nextJob.target)
+      .filter(cell => {
+        const row = Number(cell.replace(/[^\d]/g, ''));
+        return cell.startsWith("C") && row >= 2 && row <= 5 && !normalizeEntry(nextJob.target[cell]).startsWith("=");
+      })
+      .sort(gridCellSort);
+    let valueFilled = 0;
+    valueCells.forEach(cell => {
+      if (lockTargetCell(cell)) valueFilled += 1;
+    });
+    if (valueFilled > 0) notes.push(`Column Sync auto-filled ${valueFilled} value cell${valueFilled > 1 ? "s" : ""}.`);
+  }
+
+  if (profile.autoFormulaPrimer) {
+    const formulaCells = Object.keys(nextJob.target)
+      .filter(cell => normalizeEntry(nextJob.target[cell]).startsWith("="))
+      .sort(gridCellSort);
+    if (formulaCells[0] && lockTargetCell(formulaCells[0])) notes.push(`Formula Primer handled ${formulaCells[0]}.`);
+  }
+
+  if (profile.autoTotals) {
+    const totalFormulaCells = Object.keys(nextJob.target)
+      .filter(cell => {
+        const row = Number(cell.replace(/[^\d]/g, ''));
+        return row >= 6 && normalizeEntry(nextJob.target[cell]).startsWith("=");
+      })
+      .sort(gridCellSort);
+    let totalsFilled = 0;
+    totalFormulaCells.forEach(cell => {
+      if (lockTargetCell(cell)) totalsFilled += 1;
+    });
+    if (totalsFilled > 0) notes.push(`Totals Autopilot completed ${totalsFilled} summary formula cell${totalsFilled > 1 ? "s" : ""}.`);
+  }
+
+  nextJob.lockedCells = Array.from(locked);
+  if (notes.length > 0) nextJob.intel = `${nextJob.intel}\n\nAutomation active:\n${notes.map(note => `- ${note}`).join('\n')}`;
+  return nextJob;
+};
+
+function App() {
+  // --- RESOURCES & BUILDINGS ---
+  const [eggs, setEggs] = useState(0);
+  const [ammo, setAmmo] = useState(0);
+  const [influence, setInfluence] = useState(0); 
+
+  const [chooks, setChooks] = useState(0);     // Adds +15 Eggs per ledger
+  const [turrets, setTurrets] = useState(0);   // Adds +10 Ammo per ledger
+  const [interns, setInterns] = useState(0);   // Adds +5 Influence per doc
+
+  // --- UPGRADES & PROGRESSION ---
+  const [ledgerLevel, setLedgerLevel] = useState(1); // Progressive spreadsheet curriculum stage
+  const [autoItemsUnlocked, setAutoItemsUnlocked] = useState(false); // Automates Col A
+  const [autoQtyFillLevel, setAutoQtyFillLevel] = useState(0); // Row-fill automation depth
+  const [autoValueColumnUnlocked, setAutoValueColumnUnlocked] = useState(false);
+  const [autoFormulaPrimerUnlocked, setAutoFormulaPrimerUnlocked] = useState(false);
+  const [autoTotalsUnlocked, setAutoTotalsUnlocked] = useState(false);
+  const [docsUnlocked, setDocsUnlocked] = useState(false);
+  const [docLevel, setDocLevel] = useState(1);
+  const [maxDocStageCleared, setMaxDocStageCleared] = useState(1);
+
+  // --- THREAT SYSTEM ---
+  const [waveIdx, setWaveIdx] = useState(0);
+  const [zombieDist, setZombieDist] = useState(100);
+  const [feedback, setFeedback] = useState(null);
+  const [activeThreat, setActiveThreat] = useState(() => getThreatForWave(0, {}));
+
+  // --- WORKSPACE SYSTEM ---
+  const [activeTab, setActiveTab] = useState('sheet'); 
+  const [sheetData, setSheetData] = useState({});
+  const [sheetActions, setSheetActions] = useState({});
+  const [docData, setDocData] = useState({ title: '', body: '', isBold: false, isList: false });
+  const [sheetsCompleted, setSheetsCompleted] = useState(0);
+  const [docsCompleted, setDocsCompleted] = useState(0);
+  const [maxSheetStageCleared, setMaxSheetStageCleared] = useState(1);
+  const [sheetStreak, setSheetStreak] = useState(0);
+  const [bestSheetStreak, setBestSheetStreak] = useState(0);
+  const [sheetFailStreak, setSheetFailStreak] = useState(0);
+  const [sheetHint, setSheetHint] = useState(null);
+  const [reflectionPrompt, setReflectionPrompt] = useState(null);
+  const [reflectionBuffs, setReflectionBuffs] = useState({ ledgerBoost: 0, fortify: 0, pressBoost: 0 });
+  const [waveCard, setWaveCard] = useState(null);
+  const [isShaking, setIsShaking] = useState(false);
+  const [autoChooks, setAutoChooks] = useState(0); // passive Eggs/s
+  const [powderMills, setPowderMills] = useState(0); // passive Ammo/s
+  const [pressTeams, setPressTeams] = useState(0); // passive Influence/s
+  const [sheetFocusResetToken, setSheetFocusResetToken] = useState(0);
+  const [selectedRows, setSelectedRows] = useState([]);
+  const [activeSheetCell, setActiveSheetCell] = useState(null);
+  const [hoveredSheetCell, setHoveredSheetCell] = useState(null);
+  const [nukeLaunched, setNukeLaunched] = useState(false);
+  const inputRefs = useRef({});
+  const passiveEggRate = autoChooks * 1.2;
+  const passiveAmmoRate = powderMills * 0.75;
+  const docMasteryPassiveRate = docsUnlocked ? Math.max(0, (docLevel - 3) * 0.05) : 0;
+  const passiveInfluenceRate = (pressTeams * 0.35) + (reflectionBuffs.pressBoost * 0.1) + docMasteryPassiveRate;
+  
+  // Use state with an initialization function to avoid re-running on every render unnecessarily
+  const [sheetJob, setSheetJob] = useState(() => generateSheetJob(1, DEFAULT_AUTOMATION_PROFILE));
+  const [docJob, setDocJob] = useState(() => generateDocJob(1));
+  const buildAutomationProfile = (overrides = {}) => ({
+    autoItems: overrides.autoItems ?? autoItemsUnlocked,
+    autoQtyRows: overrides.autoQtyRows ?? autoQtyFillLevel,
+    autoValueColumn: overrides.autoValueColumn ?? autoValueColumnUnlocked,
+    autoFormulaPrimer: overrides.autoFormulaPrimer ?? autoFormulaPrimerUnlocked,
+    autoTotals: overrides.autoTotals ?? autoTotalsUnlocked
+  });
+
+  // Refs for interval access
+  const stateRef = useRef({ ammo, waveIdx, influence, docsUnlocked, reflectionBuffs, activeThreat });
+  useEffect(() => {
+    stateRef.current = { ammo, waveIdx, influence, docsUnlocked, reflectionBuffs, activeThreat };
+  }, [ammo, waveIdx, influence, docsUnlocked, reflectionBuffs, activeThreat]);
+
+  // Handle Level Progression
+  useEffect(() => {
+    const nextLevel = getLedgerLevelFromProgress(eggs, sheetsCompleted);
+    if (nextLevel > ledgerLevel) setLedgerLevel(nextLevel);
+  }, [eggs, sheetsCompleted, ledgerLevel]);
+  useEffect(() => {
+    if (!docsUnlocked) return;
+    const nextDocLevel = getDocLevelFromProgress(docsCompleted, maxSheetStageCleared);
+    if (nextDocLevel > docLevel) setDocLevel(nextDocLevel);
+  }, [docsUnlocked, docsCompleted, maxSheetStageCleared, docLevel]);
+  useEffect(() => {
+    if (!docsUnlocked) return;
+    setDocJob(generateDocJob(docLevel));
+  }, [docLevel, docsUnlocked]);
+  useEffect(() => {
+    setActiveThreat(getThreatForWave(waveIdx, {
+      ammo,
+      influence,
+      passiveEggRate,
+      passiveAmmoRate,
+      passiveInfluenceRate,
+      sheetsCompleted,
+      docsCompleted,
+      maxSheetStageCleared
+    }));
+  }, [waveIdx, ammo, influence, passiveEggRate, passiveAmmoRate, passiveInfluenceRate, sheetsCompleted, docsCompleted, maxSheetStageCleared]);
+
+  const triggerFeedback = (msg, type) => {
+    setFeedback({ msg, type });
+    setTimeout(() => setFeedback(null), 4000);
+  };
+  const triggerShake = () => {
+    setIsShaking(true);
+    setTimeout(() => setIsShaking(false), 280);
+  };
+  const playSfx = (kind) => {
+    if (typeof window === "undefined") return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = kind === "fail" ? "sawtooth" : "triangle";
+      osc.frequency.value = kind === "fail" ? 140 : 420;
+      gain.gain.value = 0.03;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + (kind === "fail" ? 0.12 : 0.08));
+      osc.onended = () => ctx.close();
+    } catch (e) {
+      // Ignore audio errors in restrictive browsers.
+    }
+  };
+
+  // --- JOB GENERATORS ---
+  function generateSheetJob(level, automationProfile = DEFAULT_AUTOMATION_PROFILE) {
+    const profile = { ...DEFAULT_AUTOMATION_PROFILE, ...automationProfile };
+    const hasAutoItems = profile.autoItems;
+    const stage = Math.max(1, Math.min(level, LEDGER_STAGE_THRESHOLDS.length));
+    const shuffled = [...ITEMS_LIST].sort(() => 0.5 - Math.random());
+    const selected = shuffled.slice(0, 4);
+    const qty = [
+      Math.floor(Math.random() * 45) + 10,
+      Math.floor(Math.random() * 45) + 10,
+      Math.floor(Math.random() * 45) + 10,
+      Math.floor(Math.random() * 45) + 10
+    ];
+    const values = [
+      Math.floor(Math.random() * 30) + 5,
+      Math.floor(Math.random() * 30) + 5,
+      Math.floor(Math.random() * 30) + 5,
+      Math.floor(Math.random() * 30) + 5
+    ];
+
+    const target = {};
+    const prefill = {};
+    const locked = new Set();
+    const hints = {};
+    let requiredActions = [];
+    let stageName = "Starter Cell";
+    let stageSummary = "Enter a single value in one cell.";
+    let baseEggs = 14 + ((stage - 1) * 9);
+    let baseAmmo = 8 + ((stage - 1) * 6);
+    let intelLines = [];
+
+    const setHeaders = (cols) => {
+      cols.forEach(col => {
+        prefill[`${col}1`] = col === "A" ? "ITEM" : col === "B" ? "QTY" : "VALUE";
+        locked.add(`${col}1`);
+      });
+    };
+
+    const setLabel = (cell, label) => {
+      prefill[cell] = label;
+      locked.add(cell);
+    };
+
+    const addItemCells = (count) => {
+      for (let idx = 0; idx < count; idx++) {
+        const item = selected[idx];
+        const cell = `A${idx + 2}`;
+        if (hasAutoItems) {
+          prefill[cell] = item;
+          locked.add(cell);
+        } else {
+          target[cell] = item;
+          hints[cell] = "Item name";
+        }
+      }
+    };
+    const qtyBriefLines = (count) => selected.slice(0, count).map((item, idx) => `Row ${idx + 2}: ${item} -> ${qty[idx]}`);
+    const qtyValueBriefLines = (count) => selected.slice(0, count).map((item, idx) => `Row ${idx + 2}: ${item} -> Qty ${qty[idx]}, Value ${values[idx]}`);
+
+    if (stage === 1) {
+      setHeaders(["B"]);
+      target.B2 = String(qty[0]);
+      hints.B2 = "0";
+      stageName = "Single Cell Entry";
+      stageSummary = "One row, one column. Start simple.";
+      intelLines = [
+        "Enter quantity in B2:",
+        `B2 = ${qty[0]}`
+      ];
+    } else if (stage === 2) {
+      setHeaders(["B"]);
+      target.B2 = String(qty[0]);
+      target.B3 = String(qty[1]);
+      hints.B2 = "0";
+      hints.B3 = "0";
+      stageName = "Single Column Progression";
+      stageSummary = "Same column, multiple rows.";
+      intelLines = [
+        "Enter quantities in B2 and B3:",
+        `B2 = ${qty[0]}`,
+        `B3 = ${qty[1]}`
+      ];
+    } else if (stage === 3) {
+      setHeaders(["A", "B"]);
+      addItemCells(2);
+      for (let idx = 0; idx < 2; idx++) {
+        target[`B${idx + 2}`] = String(qty[idx]);
+      }
+      stageName = "Names + Quantities";
+      stageSummary = "Short transition stage before formulas.";
+      intelLines = [
+        "Enter item names and quantities:",
+        ...qtyBriefLines(2),
+        "",
+        "No formulas in this stage."
+      ];
+    } else if (stage === 4) {
+      setHeaders(["A", "B"]);
+      addItemCells(3);
+      setLabel("A5", "TOTAL");
+      for (let idx = 0; idx < 3; idx++) {
+        const v = qty[idx];
+        target[`B${idx + 2}`] = String(v);
+      }
+      stageName = "Rows + SUM";
+      stageSummary = "Add item names, quantities, then your first formula.";
+      intelLines = [
+        "Enter quantities (and item names if not auto-filled) first:",
+        ...qtyBriefLines(3),
+        "",
+        "Then add formula:",
+        "B5 =SUM(B2:B4)"
+      ];
+      target.B5 = "=SUM(B2:B4)";
+      hints.B5 = "=SUM(...)";
+    } else if (stage === 5) {
+      setHeaders(["A", "B"]);
+      addItemCells(4);
+      setLabel("A6", "AVERAGE QTY");
+      qty.forEach((v, idx) => {
+        target[`B${idx + 2}`] = String(v);
+      });
+      target.B6 = "=AVERAGE(B2:B5)";
+      hints.B6 = "=AVERAGE(...)";
+      stageName = "Average Formula";
+      stageSummary = "More rows, still A/B only. Build fluency.";
+      intelLines = [
+        "Enter quantities (and item names if not auto-filled):",
+        ...qtyBriefLines(4),
+        "",
+        "Then formula:",
+        "B6 =AVERAGE(B2:B5)"
+      ];
+    } else if (stage === 6) {
+      setHeaders(["A", "B", "C"]);
+      addItemCells(4);
+      setLabel("A6", "TOTALS");
+      setLabel("A7", "VALUE AVG");
+      qty.forEach((v, idx) => {
+        target[`B${idx + 2}`] = String(v);
+      });
+      values.forEach((v, idx) => {
+        target[`C${idx + 2}`] = String(v);
+      });
+      target.B6 = "=SUM(B2:B5)";
+      target.C6 = "=SUM(C2:C5)";
+      target.C7 = "=AVERAGE(C2:C5)";
+      hints.B6 = "=SUM(...)";
+      hints.C6 = "=SUM(...)";
+      hints.C7 = "=AVERAGE(...)";
+      stageName = "Column C Unlocked";
+      stageSummary = "Introduce values, totals, and averages.";
+      intelLines = [
+        "Enter names, quantities, and values:",
+        ...qtyValueBriefLines(4),
+        "",
+        "Then build summary formulas:",
+        "- Quantity total in B6",
+        "- Value total in C6",
+        "- Value average in C7"
+      ];
+    } else if (stage === 7) {
+      setHeaders(["A", "B", "C"]);
+      addItemCells(4);
+      setLabel("A6", "THREAT MIX");
+      setLabel("A7", "QTY AVG");
+      qty.forEach((v, idx) => {
+        const row = idx + 2;
+        target[`B${row}`] = String(v);
+        target[`C${row}`] = String(values[idx]);
+      });
+      target.B6 = "=SUM(C3*B2,C4*B3,C5*B4)";
+      target.C7 = "=AVERAGE(B2:B5)";
+      hints.B6 = "=SUM(C3*B2,...)";
+      hints.C7 = "=AVERAGE(...)";
+      stageName = "Cross-Cell Logic";
+      stageSummary = "Use references like C3*B2 inside SUM.";
+      intelLines = [
+        "Enter names, quantities, and values:",
+        ...qtyValueBriefLines(4),
+        "",
+        "Formula instructions:",
+        "- B6 should combine cross-cell multiplications",
+        "- C7 should average quantity cells B2:B5"
+      ];
+    } else if (stage === 8) {
+      setHeaders(["A", "B", "C"]);
+      addItemCells(4);
+      setLabel("A6", "TOTAL");
+      setLabel("A7", "AVERAGE");
+      qty.forEach((v, idx) => {
+        const row = idx + 2;
+        target[`B${row}`] = String(v);
+        target[`C${row}`] = `=B${row}*3`;
+      });
+      target.B6 = "=SUM(B2:B5)";
+      target.C6 = "=SUM(C2:C5)";
+      target.C7 = "=AVERAGE(C2:C5)";
+      requiredActions = ["boldHeaders", "highlightTotals", "borders"];
+      stageName = "Formatting Checkpoint";
+      stageSummary = "Formulas + formatting tasks.";
+      intelLines = [
+        "Enter quantities (and item names if not auto-filled):",
+        ...qtyBriefLines(4),
+        "",
+        "Formula instructions:",
+        "- C2:C5 should be derived from column B",
+        "- Build totals in B6/C6 and an average in C7",
+        "",
+        "Formatting checklist:",
+        "- Bold header row",
+        "- Highlight totals rows",
+        "- Apply borders"
+      ];
+    } else if (stage === 9) {
+      setHeaders(["A", "B", "C"]);
+      addItemCells(4);
+      setLabel("A6", "TOTAL");
+      setLabel("A7", "AVG");
+      qty.forEach((v, idx) => {
+        target[`B${idx + 2}`] = String(v);
+        target[`C${idx + 2}`] = String(values[idx]);
+      });
+      target.B6 = "=SUM(B2:B5)";
+      target.C6 = "=SUM(C2:C5)";
+      target.C7 = "=AVERAGE(B2:B5)";
+      requiredActions = ["chartInserted", "boldHeaders"];
+      stageName = "Charts + Analysis";
+      stageSummary = "Totals, averages, and chart insertion.";
+      intelLines = [
+        "Enter names, quantities, and values:",
+        ...qtyValueBriefLines(4),
+        "",
+        "Formula instructions:",
+        "- Build quantity and value totals in row 6",
+        "- Build quantity average in C7",
+        "",
+        "Presentation checklist:",
+        "- Insert column chart from A2:B5",
+        "- Bold header row"
+      ];
+    } else {
+      setHeaders(["A", "B", "C"]);
+      addItemCells(4);
+      setLabel("A6", "TOTAL");
+      setLabel("A7", "ANALYSIS");
+      setLabel("A8", "SHIFTED SUM");
+      qty.forEach((v, idx) => {
+        target[`B${idx + 2}`] = String(v);
+        target[`C${idx + 2}`] = String(values[idx]);
+      });
+      target.B6 = "=SUM(B2:B5)";
+      target.C6 = "=SUM(C2:C5)";
+      const advancedTier = stage - 9;
+      target.B7 = advancedTier >= 2 ? "=ROUND(AVERAGE(B2:B5),1)" : "=AVERAGE(B2:B5)";
+      hints.B7 = advancedTier >= 2 ? "=ROUND(...)" : "=AVERAGE(...)";
+      if (advancedTier >= 3) {
+        target.C7 = "=IF(B6>C6,B6-C6,C6-B6)";
+        hints.C7 = "=IF(...)";
+      } else {
+        target.C7 = "=AVERAGE(C2:C5)";
+        hints.C7 = "=AVERAGE(...)";
+      }
+      if (advancedTier >= 4) {
+        target.C8 = "=SUM(C3*B2,C4*B3,C5*B4)";
+        hints.C8 = "=SUM(...)";
+      } else {
+        target.C8 = "=SUM(C2:C5)";
+        hints.C8 = "=SUM(...)";
+      }
+      if (advancedTier >= 7) {
+        target.B8 = "=ROUND(SUM(C2:C5)/SUM(B2:B5),2)";
+        hints.B8 = "=ROUND(...,2)";
+      }
+
+      requiredActions = [];
+      if (advancedTier >= 1) requiredActions.push("chartInserted");
+      if (advancedTier >= 2) requiredActions.push("highlightTotals");
+      if (advancedTier >= 3) requiredActions.push("currencyFormat");
+      if (advancedTier >= 5) requiredActions.push("borders");
+      if (advancedTier >= 8) requiredActions.push("boldHeaders");
+
+      stageName = `Advanced Formula Ops ${advancedTier}`;
+      stageSummary = advancedTier >= 8
+        ? "Master stage: multi-step formulas + formatting under pressure."
+        : "Progressively harder formula and formatting combinations.";
+      intelLines = [
+        "Enter names, quantities, and values:",
+        ...qtyValueBriefLines(4),
+        "",
+        "Build the summary region (rows 6-8) from spreadsheet logic.",
+        "- Totals should be in row 6."
+      ];
+      if (advancedTier === 1) {
+        intelLines.push("- Row 7 should average B2:B5 and C2:C5.");
+        intelLines.push("- Row 8 should summarize values (C8 =SUM(C2:C5)).");
+      } else {
+        intelLines.push("- Analysis should compare or average totals in row 7.");
+        intelLines.push("- Shifted/cross references belong in row 8.");
+      }
+      intelLines.push("", "Tip: by now, focus on logic and cell references more than memorizing exact strings.");
+      if (requiredActions.length > 0) {
+        intelLines.push("", "Presentation checklist:");
+        requiredActions.forEach(action => intelLines.push(`- ${SHEET_ACTION_LABELS[action]}`));
+      }
+    }
+
+    if (hasAutoItems && stage >= 3) {
+      intelLines.push("", "Macro active: item names are auto-filled.");
+    }
+
+    const job = {
+      level: stage,
+      stageName,
+      stageSummary,
+      target,
+      prefill,
+      lockedCells: Array.from(locked),
+      requiredActions,
+      hints,
+      intel: intelLines.join('\n'),
+      baseEggs,
+      baseAmmo
+    };
+    return applySheetAutomation(job, profile);
+  }
+
+  function generateDocJob(level = 1) {
+    const stage = Math.max(1, Math.min(level, DOC_STAGE_NAMES.length));
+    const topics = ["WARNING", "MEMO", "NOTICE", "REPORT", "UPDATE", "ALERT", "BRIEF", "ADVISORY"];
+    const stageKeywords = ["zombie", "evacuation", "supplies", "barricade", "shelter", "response", "signal", "medical", "patrol", "ration", "clearance"];
+    const shuffledKeywords = [...stageKeywords].sort(() => 0.5 - Math.random());
+    const topic = topics[Math.floor(Math.random() * topics.length)];
+    const keywordCount = Math.max(1, Math.min(5, 1 + Math.floor((stage - 1) / 4)));
+    let reqBold = stage >= 2;
+    let reqList = stage >= 3;
+    let minBodyWords = 4 + (stage * 2);
+    let requiredPhrases = [];
+    const requiredKeywords = Array.from(new Set(["zombie", ...shuffledKeywords.slice(0, keywordCount - 1)]));
+    if (stage >= 4) requiredPhrases.push("status update");
+    if (stage >= 7) requiredPhrases.push("action required");
+    if (stage >= 10) requiredPhrases.push("risk level");
+    if (stage >= 14) requiredPhrases.push("next steps");
+    if (stage >= 18) requiredPhrases.push("community message");
+    const baseInfluence = 9 + (stage * 2);
+
+    const requirements = [
+      `Doc Stage ${stage}: ${DOC_STAGE_NAMES[stage - 1]}`,
+      `Title must include: ${topic}`,
+      `Include keywords: ${requiredKeywords.join(", ")}`,
+      `Body minimum: ${minBodyWords} words`
+    ];
+    if (requiredPhrases.length > 0) requirements.push(`Include phrase(s): ${requiredPhrases.join(" / ")}`);
+    if (reqBold) requirements.push("Formatting: Bold text ON");
+    if (reqList) requirements.push("Formatting: Bullet list ON");
+    return {
+      stage,
+      stageName: DOC_STAGE_NAMES[stage - 1],
+      stageSummary: DOC_STAGE_SUMMARIES[stage - 1],
+      targetTitle: topic,
+      requiredKeywords,
+      requiredPhrases,
+      minBodyWords,
+      reqBold,
+      reqList,
+      intel: `Draft a ${topic} brief.\n${requirements.join('\n')}`,
+      baseInfluence
+    };
+  }
+
+  const hintCost = 4 + sheetJob.level * 2;
+  const hintBalance = docsUnlocked ? influence : eggs;
+  const hintCurrency = docsUnlocked ? "Influence" : "Eggs";
+  const hintSymbol = docsUnlocked ? "🌟" : "🥚";
+  const buildSheetHint = (job, focusCell = null) => {
+    if (focusCell) {
+      const target = normalizeEntry(job.target[focusCell] || "");
+      if (target.startsWith("=")) {
+        return `Hint: ${focusCell} is a formula cell. Copy symbols and references exactly.`;
+      }
+      if (focusCell.startsWith("A")) return `Hint: ${focusCell} expects an item name from the order brief.`;
+      return `Hint: ${focusCell} is a raw value cell. Double-check the row number.`;
+    }
+    const formulaCell = Object.keys(job.target).find(cell => normalizeEntry(job.target[cell]).startsWith("="));
+    if (formulaCell) return `Hint: start with ${formulaCell}. Match refs exactly (including : and ,).`;
+    const textCell = Object.keys(job.target).find(cell => !normalizeEntry(job.target[cell]).startsWith("="));
+    if (textCell) return `Hint: check ${textCell}. Spelling and row references matter.`;
+    return "Hint: fill top-to-bottom, then submit.";
+  };
+  const buyHint = () => {
+    if (hintBalance < hintCost) {
+      triggerFeedback(`Need ${hintCost} ${hintCurrency} for a hint.`, 'error');
+      return;
+    }
+    if (docsUnlocked) setInfluence(i => i - hintCost);
+    else setEggs(e => e - hintCost);
+    setSheetHint(buildSheetHint(sheetJob));
+    triggerFeedback(`Hint purchased for ${hintCost} ${hintCurrency}.`, 'success');
+  };
+  const chooseReflectionUpgrade = (choiceId) => {
+    if (choiceId === "ledgerBoost") setReflectionBuffs(b => ({ ...b, ledgerBoost: b.ledgerBoost + 1 }));
+    if (choiceId === "fortify") setReflectionBuffs(b => ({ ...b, fortify: b.fortify + 1 }));
+    if (choiceId === "pressBoost") setReflectionBuffs(b => ({ ...b, pressBoost: b.pressBoost + 1 }));
+    setReflectionPrompt(null);
+    triggerFeedback("Reflection upgrade applied.", "success");
+  };
+
+  const toggleSheetRow = (row) => {
+    setSelectedRows(prev => (
+      prev.includes(row) ? prev.filter(r => r !== row) : [...prev, row].sort((a, b) => a - b)
+    ));
+  };
+  const applySheetToolbarAction = (action) => {
+    const hasAnySelection = selectedRows.length > 0;
+    const isToggledOn = Boolean(sheetActions[action]);
+    if (isToggledOn) {
+      setSheetActions(prev => ({ ...prev, [action]: false }));
+      return;
+    }
+    if (action === "boldHeaders" && !selectedRows.includes(1)) {
+      triggerFeedback("Select header row 1, then press Bold.", "error");
+      return;
+    }
+    if (action === "highlightTotals" && !selectedRows.some(r => r >= 6)) {
+      triggerFeedback("Select totals rows (6+) first.", "error");
+      return;
+    }
+    if (action === "borders" && !hasAnySelection) {
+      triggerFeedback("Select at least one row first.", "error");
+      return;
+    }
+    if (action === "currencyFormat" && !getVisibleSheetColumns(sheetJob.level).includes("C")) {
+      triggerFeedback("Currency format unlocks when column C is available.", "error");
+      return;
+    }
+    if (action === "currencyFormat" && !selectedRows.some(r => r >= 2 && r <= 8)) {
+      triggerFeedback("Select value rows, then apply currency format.", "error");
+      return;
+    }
+    if (action === "chartInserted") {
+      const chartRows = [2, 3, 4, 5];
+      const chartReady = chartRows.every(r => selectedRows.includes(r));
+      if (!chartReady) {
+        triggerFeedback("Select rows 2-5, then insert chart.", "error");
+        return;
+      }
+    }
+    setSheetActions(prev => ({ ...prev, [action]: true }));
+  };
+
+  const isCellLocked = (cell) => sheetJob.lockedCells.includes(cell);
+  const getCellValue = (cell) => sheetJob.prefill[cell] ?? sheetData[cell] ?? '';
+  const setCellValue = (cell, value) => setSheetData(prev => ({ ...prev, [cell]: value }));
+  const getFormulaHelperForCell = (cell) => {
+    if (!cell) return null;
+    const currentValue = (getCellValue(cell) || "").toString();
+    const targetValue = (sheetJob.target[cell] || "").toString();
+    const inspect = `${currentValue} ${targetValue}`.toUpperCase();
+    const formulaLike = /^\s*=/.test(currentValue) || /^\s*=/.test(targetValue) || inspect.includes("SUM") || inspect.includes("AVERAGE") || inspect.includes("ROUND") || inspect.includes("IF(");
+    if (!formulaLike) return null;
+
+    const tips = [];
+    const pushTip = (token) => {
+      const entry = FORMULA_HELP.find(item => item.token === token);
+      if (entry && !tips.some(item => item.token === token)) tips.push(entry);
+    };
+
+    pushTip("=");
+    if (inspect.includes("SUM")) pushTip("SUM");
+    if (inspect.includes("AVERAGE")) pushTip("AVERAGE");
+    if (inspect.includes("ROUND")) pushTip("ROUND");
+    if (inspect.includes("IF(") || inspect.includes(" IF")) pushTip("IF");
+
+    if (tips.length === 1) {
+      if (targetValue.toUpperCase().includes("AVERAGE")) pushTip("AVERAGE");
+      else if (targetValue.toUpperCase().includes("ROUND")) pushTip("ROUND");
+      else if (targetValue.toUpperCase().includes("IF")) pushTip("IF");
+      else pushTip("SUM");
+    }
+
+    return { cell, tips: tips.slice(0, 3) };
+  };
+
+  const parseCell = (cell) => {
+    const col = cell.replace(/\d+/g, '');
+    const row = Number(cell.replace(/[^\d]/g, ''));
+    return { col, row };
+  };
+  const getVisibleEditableCells = (job = sheetJob) => {
+    const rows = getVisibleSheetRows(job.level);
+    const cols = getVisibleSheetColumns(job.level);
+    const locked = new Set(job.lockedCells || []);
+    const editableCells = [];
+    rows.forEach(row => {
+      cols.forEach(col => {
+        const cell = `${col}${row}`;
+        if (!locked.has(cell)) editableCells.push(cell);
+      });
+    });
+    return editableCells;
+  };
+  const focusSheetCell = (cell) => {
+    const nextEl = inputRefs.current[cell];
+    if (!nextEl) return false;
+    nextEl.focus();
+    if (typeof nextEl.select === 'function') nextEl.select();
+    return true;
+  };
+  const focusFirstEditableVisibleCell = (job = sheetJob) => {
+    const firstCell = getVisibleEditableCells(job)[0];
+    if (firstCell) focusSheetCell(firstCell);
+  };
+  const moveSheetFocus = (cell, direction) => {
+    const { col, row } = parseCell(cell);
+    const rows = getVisibleSheetRows(sheetJob.level);
+    const cols = getVisibleSheetColumns(sheetJob.level);
+    if (!rows.includes(row) || !cols.includes(col)) return false;
+    const locked = new Set(sheetJob.lockedCells || []);
+    let rowIdx = rows.indexOf(row);
+    let colIdx = cols.indexOf(col);
+
+    if (direction === "ArrowDown" || direction === "ArrowUp") {
+      const step = direction === "ArrowDown" ? 1 : -1;
+      rowIdx += step;
+      while (rowIdx >= 0 && rowIdx < rows.length) {
+        const nextCell = `${col}${rows[rowIdx]}`;
+        if (!locked.has(nextCell) && focusSheetCell(nextCell)) return true;
+        rowIdx += step;
+      }
+      return false;
+    }
+
+    const step = direction === "ArrowRight" ? 1 : -1;
+    colIdx += step;
+    while (colIdx >= 0 && colIdx < cols.length) {
+      const nextCell = `${cols[colIdx]}${row}`;
+      if (!locked.has(nextCell) && focusSheetCell(nextCell)) return true;
+      colIdx += step;
+    }
+    return false;
+  };
+  useEffect(() => {
+    if (sheetFocusResetToken <= 0) return;
+    const timer = setTimeout(() => focusFirstEditableVisibleCell(sheetJob), 0);
+    return () => clearTimeout(timer);
+  }, [sheetFocusResetToken, sheetJob]);
+
+	
+useEffect(() => {
+  if (activeTab !== 'sheet') return;
+  const timer = setTimeout(() => {
+    if (!activeSheetCell) focusFirstEditableVisibleCell(sheetJob);
+  }, 0);
+  return () => clearTimeout(timer);
+}, [activeTab, sheetJob, activeSheetCell]);
+
+  useEffect(() => {
+    setHoveredSheetCell(null);
+    setActiveSheetCell(null);
+  }, [sheetJob]);
+
+
+
+  const handleSheetCellKeyDown = (e, cell) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitLedger();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    const moved = moveSheetFocus(cell, e.key);
+    if (!moved && e.key === "ArrowDown") {
+      submitLedger();
+    }
+  };
+
+  const getThreatDemand = (state, threat, waveNumber = state.waveIdx) => {
+    const bossMult = isBossWave(waveNumber) ? 1.6 : 1;
+    const demand = {
+      mode: threat.counter,
+      reqAmmo: Math.ceil((threat.reqAmmo || 0) * bossMult),
+      reqInfluence: Math.ceil((threat.reqInfluence || 0) * bossMult)
+    };
+    if (threat.traitKey === "armored") demand.reqAmmo = Math.ceil(demand.reqAmmo * 1.2);
+    if (threat.traitKey === "manipulator" || threat.traitKey === "cunning") demand.reqInfluence = Math.ceil(demand.reqInfluence * 1.15);
+    if (!state.docsUnlocked && demand.reqInfluence > 0) {
+      const fallbackAmmo = Math.ceil(demand.reqInfluence * (demand.mode === "hybrid" ? 3.2 : 4.2));
+      demand.mode = "ammo";
+      demand.reqAmmo = Math.max(demand.reqAmmo + fallbackAmmo, Math.ceil((threat.reqInfluence || 0) * 4));
+      demand.reqInfluence = 0;
+      demand.usingInfluenceFallback = true;
+      demand.fallbackText = "Influence system locked: ammo fallback active.";
+    }
+    return demand;
+  };
+
+  const getThreatRequirementText = (state, threat, waveNumber = state.waveIdx) => {
+    const demand = getThreatDemand(state, threat, waveNumber);
+    if (demand.usingInfluenceFallback) return `${demand.reqAmmo} Ammo (Influence fallback)`;
+    if (demand.mode === "hybrid") return `${demand.reqAmmo} Ammo + ${demand.reqInfluence} Influence`;
+    if (demand.mode === "influence") return `${demand.reqInfluence} Influence`;
+    return `${demand.reqAmmo} Ammo`;
+  };
+
+  const canDefeatThreat = (state, threat, waveNumber = state.waveIdx) => {
+    const demand = getThreatDemand(state, threat, waveNumber);
+    if (demand.mode === "hybrid") {
+      return state.ammo >= demand.reqAmmo && state.influence >= demand.reqInfluence;
+    }
+    if (demand.mode === "influence") {
+      return state.influence >= demand.reqInfluence;
+    }
+    return state.ammo >= demand.reqAmmo;
+  };
+
+  // --- PASSIVE GENERATION ---
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (passiveEggRate > 0) setEggs(e => e + passiveEggRate);
+      if (passiveAmmoRate > 0) setAmmo(a => a + passiveAmmoRate);
+      if (docsUnlocked && passiveInfluenceRate > 0) setInfluence(i => i + passiveInfluenceRate);
+    }, TICK_RATE);
+    return () => clearInterval(timer);
+  }, [passiveEggRate, passiveAmmoRate, passiveInfluenceRate, docsUnlocked]);
+
+  // Wave intro card
+  useEffect(() => {
+    const threat = activeThreat;
+    const boss = isBossWave(waveIdx);
+    setWaveCard({
+      wave: waveIdx + 1,
+      title: boss ? `BOSS WAVE ${waveIdx + 1}` : `Wave ${waveIdx + 1}`,
+      subtitle: `${threat.name} • Tier ${threat.tier} • ${threat.traitText}`
+    });
+    const timer = setTimeout(() => setWaveCard(null), 2400);
+    return () => clearTimeout(timer);
+  }, [waveIdx, activeThreat]);
+
+  // --- THE THREAT LOOP ---
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const state = stateRef.current;
+      const currentThreat = state.activeThreat || getThreatForWave(state.waveIdx, state);
+      const boss = isBossWave(state.waveIdx);
+      const effectiveSpeed = currentThreat.speed * (boss ? 1.12 : 1);
+      
+      setZombieDist(prev => {
+        const nextDist = prev - effectiveSpeed; 
+        
+        if (nextDist <= 0) {
+          const demand = getThreatDemand(stateRef.current, currentThreat, state.waveIdx);
+          if (canDefeatThreat(stateRef.current, currentThreat, state.waveIdx)) {
+            if (demand.reqAmmo > 0) setAmmo(a => Math.max(0, a - demand.reqAmmo));
+            if (demand.reqInfluence > 0) setInfluence(i => Math.max(0, i - demand.reqInfluence));
+            setWaveIdx(w => w + 1);
+            if (boss) {
+              const prompts = [
+                "What strategy helped most this wave?",
+                "Which formula or workflow felt fastest?",
+                "What would you automate next?"
+              ];
+              setReflectionPrompt({ question: prompts[Math.floor(Math.random() * prompts.length)] });
+            }
+            playSfx("success");
+            triggerFeedback(`Defeated ${currentThreat.name}${boss ? " (BOSS)" : ""}! Used ${getThreatRequirementText(stateRef.current, currentThreat, state.waveIdx)}.`, 'success');
+          } else {
+            const fortifiedPenalty = Math.max(0.05, currentThreat.penalty - (state.reflectionBuffs.fortify * 0.03));
+            const penaltyPercent = fortifiedPenalty * 100;
+            setEggs(e => Math.max(0, Math.floor(e * (1 - fortifiedPenalty))));
+            setAmmo(a => Math.max(0, Math.floor(a * 0.5)));
+            setInfluence(i => Math.max(0, Math.floor(i * 0.8)));
+            triggerShake();
+            playSfx("fail");
+            triggerFeedback(`BREACH! ${currentThreat.name} reached the coop. Lost ${penaltyPercent}% Eggs.`, 'error');
+          }
+          return 100; 
+        }
+        return nextDist;
+      });
+
+    }, TICK_RATE);
+    return () => clearInterval(timer);
+  }, []);
+
+  // --- SUBMIT WORK (Active Payouts) ---
+  const calculateSheetPayout = () => {
+    const infMult = 1 + (influence * 0.03);
+    const reflectionMult = 1 + (reflectionBuffs.ledgerBoost * 0.05);
+    const finalEggs = Math.floor((sheetJob.baseEggs + (chooks * 15)) * infMult * reflectionMult);
+    const finalAmmo = Math.floor((sheetJob.baseAmmo + (turrets * 10)) * infMult * reflectionMult);
+    return { eggs: finalEggs, ammo: finalAmmo };
+  };
+
+  const calculateDocPayout = () => {
+    const stageBonus = Math.max(0, (docLevel - 1) * 2);
+    return Math.floor(docJob.baseInfluence + (interns * 5) + stageBonus);
+  };
+
+  const submitLedger = () => {
+    const requiredCells = Object.keys(sheetJob.target);
+    const wrongCells = [];
+
+    for (let cell of requiredCells) {
+      const userVal = normalizeEntry(sheetData[cell] || "");
+      const targetVal = normalizeEntry(sheetJob.target[cell]);
+      if (userVal !== targetVal) {
+        wrongCells.push(cell);
+      }
+    }
+
+    const missingActions = sheetJob.requiredActions.filter(action => !sheetActions[action]);
+    const issueCount = wrongCells.length + missingActions.length;
+    const assistPass = sheetFailStreak >= 2 && issueCount === 1;
+
+    if (issueCount > 0 && !assistPass) {
+      const nextFail = sheetFailStreak + 1;
+      setSheetFailStreak(nextFail);
+      setSheetStreak(0);
+
+      if (nextFail >= 2) {
+        setSheetHint(buildSheetHint(sheetJob, wrongCells[0] || null));
+      }
+
+      if (wrongCells.length > 0) {
+        triggerFeedback(`Ledger Error at ${wrongCells[0]}. ${nextFail >= 2 ? "Adaptive assist added a hint." : "Check values/formulas against the Work Order."}`, 'error');
+      } else {
+        const label = SHEET_ACTION_LABELS[missingActions[0]] || "Missing format action";
+        triggerFeedback(`Ledger Error! Missing task: ${label}. ${nextFail >= 2 ? "Adaptive assist added a hint." : ""}`, 'error');
+      }
+      return;
+    }
+
+    const basePayout = calculateSheetPayout();
+    const nextStreak = assistPass ? 0 : sheetStreak + 1;
+    const streakTier = Math.floor(nextStreak / 3);
+    const streakMult = assistPass ? 1 : 1 + Math.min(streakTier * 0.08, 0.24);
+    const assistMult = assistPass ? 0.82 : 1;
+    const payout = {
+      eggs: Math.floor(basePayout.eggs * streakMult * assistMult),
+      ammo: Math.floor(basePayout.ammo * streakMult * assistMult)
+    };
+    const projectedEggs = eggs + payout.eggs;
+    const projectedSheets = sheetsCompleted + 1;
+    const nextLevel = Math.max(ledgerLevel, getLedgerLevelFromProgress(projectedEggs, projectedSheets));
+    setEggs(e => e + payout.eggs);
+    setAmmo(a => a + payout.ammo);
+    setSheetsCompleted(c => c + 1);
+    setMaxSheetStageCleared(s => Math.max(s, sheetJob.level));
+    if (nextLevel > ledgerLevel) setLedgerLevel(nextLevel);
+    setSheetFailStreak(0);
+    setSheetHint(null);
+    if (assistPass) {
+      setSheetStreak(0);
+      triggerFeedback(`Ledger Approved by Adaptive Assist. +${payout.eggs} Eggs, +${payout.ammo} Ammo`, 'success');
+    } else {
+      setSheetStreak(nextStreak);
+      setBestSheetStreak(s => Math.max(s, nextStreak));
+      const comboMsg = streakTier > 0 ? ` • Streak x${nextStreak} (+${Math.round((streakMult - 1) * 100)}%)` : "";
+      triggerFeedback(`Ledger Approved! +${payout.eggs} Eggs, +${payout.ammo} Ammo${comboMsg}`, 'success');
+    }
+    setSheetData({});
+    setSheetActions({});
+    setSelectedRows([]);
+    setSheetJob(generateSheetJob(nextLevel, buildAutomationProfile()));
+    setSheetFocusResetToken(t => t + 1);
+  };
+
+  const submitDoc = () => {
+    const issues = [];
+    const docCombinedText = `${docData.title} ${docData.body}`.toLowerCase();
+    const bodyWordCount = docData.body.trim().split(/\s+/).filter(Boolean).length;
+    if (!docData.title.toUpperCase().includes(docJob.targetTitle)) issues.push(`Title must include "${docJob.targetTitle}"`);
+    docJob.requiredKeywords.forEach(keyword => {
+      if (!docCombinedText.includes(keyword.toLowerCase())) issues.push(`Include keyword "${keyword}"`);
+    });
+    docJob.requiredPhrases.forEach(phrase => {
+      if (!docCombinedText.includes(phrase.toLowerCase())) issues.push(`Include phrase "${phrase}"`);
+    });
+    if (bodyWordCount < docJob.minBodyWords) issues.push(`Body needs at least ${docJob.minBodyWords} words`);
+    if (docJob.reqBold && !docData.isBold) issues.push("Enable bold formatting");
+    if (docJob.reqList && !docData.isList) issues.push("Enable bullet list formatting");
+
+    if (issues.length === 0) {
+      const payout = calculateDocPayout();
+      const projectedDocs = docsCompleted + 1;
+      const nextDocLevel = Math.max(docLevel, getDocLevelFromProgress(projectedDocs, maxSheetStageCleared));
+      setInfluence(i => i + payout);
+      setDocsCompleted(d => d + 1);
+      setMaxDocStageCleared(s => Math.max(s, docJob.stage));
+      if (nextDocLevel > docLevel) setDocLevel(nextDocLevel);
+      triggerFeedback(`Document Published! +${payout} Influence${nextDocLevel > docLevel ? " • Doc Stage Up!" : ""}`, 'success');
+      setDocData({ title: '', body: '', isBold: false, isList: false });
+      setDocJob(generateDocJob(nextDocLevel));
+    } else {
+      triggerFeedback(`Document Rejected! ${issues.slice(0, 2).join(' • ')}`, 'error');
+    }
+  };
+  const launchFinalNuke = () => {
+    const allSheetMastered = maxSheetStageCleared >= LEDGER_STAGE_THRESHOLDS.length;
+    const allDocMastered = maxDocStageCleared >= DOC_STAGE_NAMES.length;
+    if (nukeLaunched || !allSheetMastered || !allDocMastered) return;
+    setNukeLaunched(true);
+    setEggs(e => e + 3500);
+    setAmmo(a => a + 2600);
+    setInfluence(i => i + 900);
+    setWaveIdx(w => w + 5);
+    setZombieDist(100);
+    triggerFeedback("Final Nuke deployed! Mastery reward granted and threat line pushed back 5 waves.", "success");
+  };
+
+  // --- UPGRADES & SHOP ---
+  const buyUpgrade = (type) => {
+    const autoChookCost = 130 + (autoChooks * 95);
+    const powderMillCost = 260 + (powderMills * 170);
+    const pressTeamCost = 340 + (pressTeams * 210);
+    const autoQty1Cost = 170;
+    const autoQty2Cost = 320;
+    const autoQty3Cost = 520;
+    const autoValueColumnCost = 360;
+    const autoFormulaPrimerCost = 480;
+    const autoTotalsCost = 680;
+    const autoItemsCost = 220;
+    const refreshSheetForAutomation = (nextProfile) => {
+      setSheetData({});
+      setSheetActions({});
+      setSelectedRows([]);
+      setSheetHint(null);
+      setSheetJob(generateSheetJob(ledgerLevel, nextProfile));
+      setSheetFocusResetToken(t => t + 1);
+    };
+
+    if (type === 'chook') {
+      const cost = 10 + (chooks * 15);
+      if (eggs >= cost) { setEggs(e => e - cost); setChooks(c => c + 1); }
+    } else if (type === 'turret') {
+      const cost = 50 + (turrets * 30);
+      if (eggs >= cost) { setEggs(e => e - cost); setTurrets(t => t + 1); }
+    } else if (type === 'docs') {
+      if (!docsUnlocked && maxSheetStageCleared >= 5 && sheetsCompleted >= 12 && eggs >= 650) {
+        const unlockedDocLevel = getDocLevelFromProgress(docsCompleted, maxSheetStageCleared);
+        setEggs(e => e - 650);
+        setDocsUnlocked(true);
+        setDocLevel(unlockedDocLevel);
+        setMaxDocStageCleared(s => Math.max(s, unlockedDocLevel));
+        setDocJob(generateDocJob(unlockedDocLevel));
+        triggerFeedback(`PR Department Unlocked! Influence mechanics are now active.`, 'success');
+      }
+    } else if (type === 'intern') {
+      const cost = 200 + (interns * 75);
+      if (eggs >= cost) { setEggs(e => e - cost); setInterns(i => i + 1); }
+    } else if (type === 'autoItems') {
+      if (eggs >= autoItemsCost && !autoItemsUnlocked && maxSheetStageCleared >= 2) {
+        setEggs(e => e - autoItemsCost);
+        setAutoItemsUnlocked(true);
+        refreshSheetForAutomation(buildAutomationProfile({ autoItems: true }));
+        triggerFeedback(`Item Macro Installed!`, 'success');
+      }
+    } else if (type === 'autoQty1') {
+      if (eggs >= autoQty1Cost && autoQtyFillLevel < 1 && maxSheetStageCleared >= 3) {
+        setEggs(e => e - autoQty1Cost);
+        setAutoQtyFillLevel(1);
+        refreshSheetForAutomation(buildAutomationProfile({ autoQtyRows: 1 }));
+        triggerFeedback(`Row Fill I online.`, 'success');
+      }
+    } else if (type === 'autoQty2') {
+      if (eggs >= autoQty2Cost && autoQtyFillLevel < 2 && maxSheetStageCleared >= 4) {
+        setEggs(e => e - autoQty2Cost);
+        setAutoQtyFillLevel(2);
+        refreshSheetForAutomation(buildAutomationProfile({ autoQtyRows: 2 }));
+        triggerFeedback(`Row Fill II online.`, 'success');
+      }
+    } else if (type === 'autoQty3') {
+      if (eggs >= autoQty3Cost && autoQtyFillLevel < 3 && maxSheetStageCleared >= 6) {
+        setEggs(e => e - autoQty3Cost);
+        setAutoQtyFillLevel(3);
+        refreshSheetForAutomation(buildAutomationProfile({ autoQtyRows: 3 }));
+        triggerFeedback(`Row Fill III online.`, 'success');
+      }
+    } else if (type === 'autoValueColumn') {
+      if (eggs >= autoValueColumnCost && !autoValueColumnUnlocked && maxSheetStageCleared >= 6) {
+        setEggs(e => e - autoValueColumnCost);
+        setAutoValueColumnUnlocked(true);
+        refreshSheetForAutomation(buildAutomationProfile({ autoValueColumn: true }));
+        triggerFeedback(`Column Sync online.`, 'success');
+      }
+    } else if (type === 'autoFormulaPrimer') {
+      if (eggs >= autoFormulaPrimerCost && !autoFormulaPrimerUnlocked && maxSheetStageCleared >= 7) {
+        setEggs(e => e - autoFormulaPrimerCost);
+        setAutoFormulaPrimerUnlocked(true);
+        refreshSheetForAutomation(buildAutomationProfile({ autoFormulaPrimer: true }));
+        triggerFeedback(`Formula Primer online.`, 'success');
+      }
+    } else if (type === 'autoTotals') {
+      if (eggs >= autoTotalsCost && !autoTotalsUnlocked && maxSheetStageCleared >= 8) {
+        setEggs(e => e - autoTotalsCost);
+        setAutoTotalsUnlocked(true);
+        refreshSheetForAutomation(buildAutomationProfile({ autoTotals: true }));
+        triggerFeedback(`Totals Autopilot online.`, 'success');
+      }
+    } else if (type === 'autoChook') {
+      if (eggs >= autoChookCost && maxSheetStageCleared >= 3) {
+        setEggs(e => e - autoChookCost);
+        setAutoChooks(a => a + 1);
+      }
+    } else if (type === 'powderMill') {
+      if (eggs >= powderMillCost && maxSheetStageCleared >= 5) {
+        setEggs(e => e - powderMillCost);
+        setPowderMills(a => a + 1);
+      }
+    } else if (type === 'pressTeam') {
+      if (eggs >= pressTeamCost && docsUnlocked && docsCompleted >= 3 && maxSheetStageCleared >= 6) {
+        setEggs(e => e - pressTeamCost);
+        setPressTeams(a => a + 1);
+      }
+    }
+  };
+
+  const currentThreat = activeThreat;
+  const bossWaveActive = isBossWave(waveIdx);
+  const threatState = { ammo, influence, docsUnlocked, waveIdx };
+  const currentDemand = getThreatDemand(threatState, currentThreat, waveIdx);
+  const canBeatCurrentThreat = canDefeatThreat(threatState, currentThreat, waveIdx);
+  const threatRequirementText = getThreatRequirementText(threatState, currentThreat, waveIdx);
+  const ammoShortfall = Math.max(0, currentDemand.reqAmmo - Math.floor(ammo));
+  const influenceShortfall = Math.max(0, currentDemand.reqInfluence - Math.floor(influence));
+  const threatStatus = canBeatCurrentThreat ? "Ready" : "At Risk";
+  const impactEta = Math.max(1, Math.ceil(zombieDist / Math.max(0.1, currentThreat.speed * (bossWaveActive ? 1.12 : 1))));
+  const zombieProgress = Math.max(0, Math.min(100, 100 - zombieDist));
+  const nextBossWave = bossWaveActive ? (waveIdx + 1) : (Math.floor((waveIdx + 1) / 5) + 1) * 5;
+  const bossMasteryText = bossWaveActive
+    ? "Boss wave active: clear it to choose a mastery reflection buff."
+    : `Next boss at Wave ${nextBossWave}.`;
+  const influenceUnlockText = docsUnlocked
+    ? "Influence systems unlocked."
+    : "Influence is locked until PR Department unlock (Sheet Stage 5 + 12 ledgers + 650 eggs).";
+  const infMultDisplay = (1 + (influence * 0.03)).toFixed(2);
+  const currentSheetPayout = calculateSheetPayout();
+  const currentDocPayout = calculateDocPayout();
+  const visibleSheetColumns = getVisibleSheetColumns(sheetJob.level);
+  const visibleSheetRows = getVisibleSheetRows(sheetJob.level);
+  const autoChookCost = 130 + (autoChooks * 95);
+  const powderMillCost = 260 + (powderMills * 170);
+  const pressTeamCost = 340 + (pressTeams * 210);
+  const autoItemsCost = 220;
+  const autoQty1Cost = 170;
+  const autoQty2Cost = 320;
+  const autoQty3Cost = 520;
+  const autoValueColumnCost = 360;
+  const autoFormulaPrimerCost = 480;
+  const autoTotalsCost = 680;
+  const canUnlockDocs = maxSheetStageCleared >= 5 && sheetsCompleted >= 12 && eggs >= 650 && !docsUnlocked;
+  const currentStageNode = Math.min(maxSheetStageCleared, LEDGER_STAGE_THRESHOLDS.length);
+  const nextStageNode = Math.min(LEDGER_STAGE_THRESHOLDS.length, currentStageNode + 1);
+  const maxStageReached = currentStageNode >= LEDGER_STAGE_THRESHOLDS.length;
+  const nextEggGoal = LEDGER_STAGE_THRESHOLDS[nextStageNode - 1] || LEDGER_STAGE_THRESHOLDS[LEDGER_STAGE_THRESHOLDS.length - 1];
+  const nextSheetGoal = LEDGER_STAGE_LEDGERS_REQUIRED[nextStageNode - 1] || LEDGER_STAGE_LEDGERS_REQUIRED[LEDGER_STAGE_LEDGERS_REQUIRED.length - 1];
+  const sheetEggProgress = maxStageReached ? 1 : Math.min(1, eggs / nextEggGoal);
+  const sheetLedgerProgress = maxStageReached ? 1 : Math.min(1, sheetsCompleted / nextSheetGoal);
+  const currentDocStageNode = Math.min(maxDocStageCleared, DOC_STAGE_NAMES.length);
+  const nextDocStageNode = Math.min(DOC_STAGE_NAMES.length, currentDocStageNode + 1);
+  const maxDocStageReached = currentDocStageNode >= DOC_STAGE_NAMES.length;
+  const nextDocGoal = DOC_STAGE_DOCS_REQUIRED[nextDocStageNode - 1] || DOC_STAGE_DOCS_REQUIRED[DOC_STAGE_DOCS_REQUIRED.length - 1];
+  const nextDocSheetGoal = DOC_STAGE_SHEET_REQUIRED[nextDocStageNode - 1] || DOC_STAGE_SHEET_REQUIRED[DOC_STAGE_SHEET_REQUIRED.length - 1];
+  const docProgress = maxDocStageReached ? 1 : Math.min(1, docsCompleted / nextDocGoal);
+  const docSheetProgress = maxDocStageReached ? 1 : Math.min(1, maxSheetStageCleared / nextDocSheetGoal);
+  const nukeSheetProgress = Math.min(1, maxSheetStageCleared / LEDGER_STAGE_THRESHOLDS.length);
+  const nukeDocProgress = Math.min(1, maxDocStageCleared / DOC_STAGE_NAMES.length);
+  const nukeUnlocked = nukeSheetProgress >= 1 && nukeDocProgress >= 1;
+  const activeCellMeta = activeSheetCell ? parseCell(activeSheetCell) : null;
+  const activeCellLocked = activeSheetCell ? isCellLocked(activeSheetCell) : true;
+  const activeCellValue = activeSheetCell ? getCellValue(activeSheetCell) : "";
+  const helperCell = activeSheetCell || hoveredSheetCell;
+  const contextualFormulaHelp = getFormulaHelperForCell(helperCell);
+  const sheetIntelLines = sheetJob.intel
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean);
+  const stageInstructionLines = sheetIntelLines;
+  const tutorialFormulaLine = (sheetJob.level >= 4 && sheetJob.level <= 5)
+    ? sheetIntelLines.find(line => /=\s*(SUM|AVERAGE)\(/i.test(line))
+    : null;
+  const currentMilestone = [...SHEET_STAGE_MILESTONES].reverse().find(stage => sheetJob.level >= stage) || SHEET_STAGE_MILESTONES[0];
+
+  return (
+    <div className={`h-screen w-full bg-slate-200 font-sans flex flex-col overflow-hidden text-slate-800 relative ${isShaking ? "screen-shake" : ""}`}>
+      
+      {/* ================= TOP HUD ================= */}
+      <div className="bg-slate-950 border-b border-slate-800 px-3 py-2.5 shrink-0 shadow-xl z-20 relative">
+        <div className="w-full max-w-7xl mx-auto">
+          <div className="bg-slate-900 border border-slate-700 rounded-xl p-3 md:p-4 flex flex-col lg:flex-row lg:items-center gap-3">
+            <div className="flex items-center gap-3">
+              <div className="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 min-w-[108px]">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400 font-bold">Wave</div>
+                <div className="text-2xl font-black text-white leading-none mt-1">{waveIdx + 1}</div>
+              </div>
+              <div className="rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-2 min-w-[90px]">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Eggs</div>
+                <div className="text-lg font-black text-yellow-300 leading-none mt-1">{Math.floor(eggs)}</div>
+              </div>
+              <div className="rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-2 min-w-[90px]">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Ammo</div>
+                <div className="text-lg font-black text-red-300 leading-none mt-1">{Math.floor(ammo)}</div>
+              </div>
+              {docsUnlocked && (
+                <div className="rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-2 min-w-[90px]">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Influence</div>
+                  <div className="text-lg font-black text-blue-300 leading-none mt-1">{Math.floor(influence)}</div>
+                </div>
+              )}
+              <div className={`rounded-lg px-3 py-2 border text-xs font-bold uppercase tracking-wider ${bossWaveActive ? "bg-red-950/40 border-red-700 text-red-200" : "bg-slate-800 border-slate-700 text-slate-200"}`}>
+                {bossWaveActive ? "Boss Wave" : `Tier ${currentThreat.tier}`}
+              </div>
+            </div>
+            <div className="flex-1 min-w-[220px]">
+              <div className="flex items-center justify-between text-xs text-slate-300 mb-1">
+                <span className="font-semibold">{currentThreat.name}</span>
+                <span>{zombieProgress.toFixed(0)}%</span>
+              </div>
+              <div className="h-12 bg-slate-950 rounded-lg relative overflow-hidden border border-slate-700">
+                <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(255,255,255,0.04)_1px,transparent_1px)] bg-[size:16px_100%] opacity-45"></div>
+                <div className="absolute left-2 top-1/2 -translate-y-1/2 text-2xl">🥚</div>
+                <div className="absolute left-10 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold uppercase">Coop</div>
+                <div
+                  className="absolute top-1/2 transition-all duration-1000 ease-linear zombie-bob"
+                  style={{ left: `calc(${zombieDist}% - 12px)` }}
+                >
+                  <span className="text-2xl">{currentThreat.avatar}</span>
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 md:gap-3 lg:min-w-[360px]">
+              <div className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">ETA</div>
+                <div className="text-xl md:text-2xl font-black text-white leading-none mt-1">{impactEta}s</div>
+              </div>
+              <div className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Required</div>
+                <div className="text-sm md:text-base font-bold text-slate-100 mt-1">{currentDemand.reqAmmo} 💥</div>
+                {currentDemand.reqInfluence > 0 && <div className="text-sm md:text-base font-bold text-blue-200">{currentDemand.reqInfluence} 🌟</div>}
+              </div>
+              <div className={`rounded-lg border px-3 py-2 ${canBeatCurrentThreat ? "border-emerald-500/60 bg-emerald-950/30" : "border-red-500/60 bg-red-950/30"}`}>
+                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-bold">Status</div>
+                <div className={`text-xl md:text-2xl font-black leading-none mt-1 ${canBeatCurrentThreat ? "text-emerald-300" : "text-red-300"}`}>{threatStatus}</div>
+              </div>
+            </div>
+          </div>
+          <details className="mt-2 rounded-lg border border-slate-700 bg-slate-900/80">
+            <summary className="cursor-pointer select-none px-3 py-2 text-xs uppercase tracking-wider text-slate-300 font-bold">Threat details</summary>
+            <div className="px-3 pb-3 pt-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-xs text-slate-300">
+              <div className="rounded border border-slate-700 bg-slate-800/90 px-2.5 py-2">
+                <div className="font-bold text-slate-100">Stock</div>
+                <div>Eggs {Math.floor(eggs)} (+{passiveEggRate.toFixed(1)}/s)</div>
+                <div>Ammo {Math.floor(ammo)} (+{passiveAmmoRate.toFixed(2)}/s)</div>
+                {docsUnlocked && <div>Influence {Math.floor(influence)} (+{passiveInfluenceRate.toFixed(2)}/s)</div>}
+              </div>
+              <div className="rounded border border-slate-700 bg-slate-800/90 px-2.5 py-2">
+                <div className="font-bold text-slate-100">{threatRequirementText}</div>
+                {!canBeatCurrentThreat && <div className="text-red-300 mt-0.5">Need +{ammoShortfall} Ammo{currentDemand.reqInfluence > 0 ? `, +${influenceShortfall} Influence` : ""}</div>}
+                {currentDemand.usingInfluenceFallback && <div className="text-amber-300 mt-0.5">{currentDemand.fallbackText}</div>}
+                <div className="text-slate-400 mt-0.5">{currentThreat.traitText}</div>
+              </div>
+              <div className="rounded border border-slate-700 bg-slate-800/90 px-2.5 py-2">
+                <div className="font-bold text-slate-100">Progress</div>
+                <div>Sheets {sheetsCompleted} • Docs {docsCompleted}</div>
+                <div>{bossMasteryText}</div>
+                <div className="text-slate-400">{influenceUnlockText}</div>
+              </div>
+              <div className="rounded border border-slate-700 bg-slate-800/90 px-2.5 py-2 md:col-span-2 lg:col-span-3">
+                <div className="font-bold text-slate-100">Final Nuke Project</div>
+                <div className="mt-0.5">Sheets {maxSheetStageCleared}/{LEDGER_STAGE_THRESHOLDS.length} • Docs {maxDocStageCleared}/{DOC_STAGE_NAMES.length}</div>
+                <div className="h-1.5 bg-slate-700 rounded mt-1 overflow-hidden">
+                  <div className="h-full bg-emerald-500" style={{ width: `${(nukeSheetProgress * 50) + (nukeDocProgress * 50)}%` }}></div>
+                </div>
+                <div className={`mt-1 ${nukeUnlocked ? "text-emerald-300" : "text-slate-400"}`}>{nukeUnlocked ? "Ready to launch" : "Complete all stages to unlock"}</div>
+                {(reflectionBuffs.ledgerBoost > 0 || reflectionBuffs.fortify > 0 || reflectionBuffs.pressBoost > 0) && (
+                  <div className="text-slate-300 mt-1">Buffs: Ledger +{reflectionBuffs.ledgerBoost * 5}% • Fortify +{reflectionBuffs.fortify * 3}% • Press +{(reflectionBuffs.pressBoost * 0.1).toFixed(1)}/s</div>
+                )}
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      {/* ================= MAIN CONTENT AREA ================= */}
+      <div className="flex flex-col flex-1 min-h-0 overflow-hidden w-full">
+        
+        {/* Workspace Tabs */}
+        <div className="bg-slate-800 flex justify-center border-b border-slate-900 shrink-0 shadow-md z-10">
+          <button 
+            onClick={() => setActiveTab('sheet')} 
+            className={`px-6 py-3 font-bold text-sm flex items-center gap-2 border-b-4 transition-colors ${activeTab === 'sheet' ? 'bg-slate-700 border-green-500 text-white' : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-700/50'}`}
+          >
+            <Table size={16}/> Spreadsheets
+          </button>
+          
+	          {docsUnlocked && (
+	            <button 
+	              onClick={() => setActiveTab('doc')} 
+	              className={`px-6 py-3 font-bold text-sm flex items-center gap-2 border-b-4 transition-colors ${activeTab === 'doc' ? 'bg-slate-700 border-blue-500 text-white' : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-700/50'}`}
+	            >
+	              <FileText size={16}/> Documents
+	            </button>
+	          )}
+
+          <button 
+            onClick={() => setActiveTab('shop')} 
+            className={`px-6 py-3 font-bold text-sm flex items-center gap-2 border-b-4 transition-colors ${activeTab === 'shop' ? 'bg-slate-700 border-yellow-500 text-white' : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-700/50'}`}
+          >
+            <ShoppingCart size={16}/> Upgrades
+          </button>
+        </div>
+
+        {/* Workspace Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden p-4 md:p-6 flex items-stretch justify-center">
+          
+          {/* TAB 1: SPREADSHEETS */}
+          {activeTab === 'sheet' && (
+            <div className="w-full max-w-6xl flex flex-col md:flex-row gap-4 md:gap-6 md:h-full min-h-0">
+              
+              {/* Work Order Panel */}
+              <div className="w-full md:w-80 lg:w-96 shrink-0 bg-yellow-50 border-2 border-yellow-300 rounded-xl shadow-lg flex flex-col overflow-hidden md:h-full">
+                <div className="bg-yellow-300 p-3 text-yellow-900 font-bold uppercase tracking-widest flex items-center justify-between gap-2 text-sm border-b-2 border-yellow-400 shrink-0">
+                  <div className="flex items-center gap-2"><Pickaxe size={18} /> Work Order</div>
+                  <div className="bg-yellow-100 border border-yellow-400 text-[10px] font-bold px-2 py-1 rounded">Stage {sheetJob.level}/{LEDGER_STAGE_THRESHOLDS.length}</div>
+                </div>
+                <div className="p-4 md:p-5 flex-1 overflow-y-auto">
+                  <div className="mt-3 p-3 rounded border border-yellow-200 bg-white">
+                    <div className="text-xs font-bold uppercase tracking-wider text-yellow-900 mb-2">Work Order Instructions</div>
+                    <div className="space-y-1 text-xs text-slate-700">
+                      {stageInstructionLines.map((line, idx) => <div key={`${line}-${idx}`}>{line}</div>)}
+                    </div>
+                  </div>
+                  {tutorialFormulaLine && (
+                    <div className="mt-3 p-3 rounded border border-indigo-200 bg-indigo-50">
+                      <div className="text-xs font-bold uppercase tracking-wider text-indigo-800 mb-1">First Formula Pattern</div>
+                      <div className="text-sm font-mono text-indigo-900">{tutorialFormulaLine}</div>
+                    </div>
+                  )}
+                  <div className="mt-3 p-3 rounded border border-amber-200 bg-amber-100/70">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-900">Hint Tile</div>
+                      <button
+                        onClick={buyHint}
+                        disabled={hintBalance < hintCost}
+                        className="px-2.5 py-1 rounded bg-amber-500 text-white text-xs font-bold disabled:bg-amber-300 disabled:text-amber-700"
+                      >
+                        Buy ({hintCost} {hintSymbol})
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-amber-800 mt-1">{Math.floor(hintBalance)} {hintCurrency}</div>
+                    {sheetHint && <div className="mt-2 text-xs text-amber-900 bg-white border border-amber-200 rounded px-2 py-1.5">{sheetHint}</div>}
+                  </div>
+                  <details className="mt-3 rounded border border-yellow-200 bg-yellow-100/70">
+                    <summary className="cursor-pointer select-none px-3 py-2 text-xs font-bold uppercase tracking-wider text-yellow-900">Player Progress</summary>
+                    <div className="px-3 pb-3">
+                      <div className="grid grid-cols-3 gap-2 text-[11px] mt-2">
+                        <div className="bg-white border border-yellow-200 rounded p-2">
+                          <div className="uppercase tracking-wider text-yellow-700">Now</div>
+                          <div className="font-black text-yellow-900 text-base leading-none mt-1">S{sheetJob.level}</div>
+                        </div>
+                        <div className="bg-white border border-yellow-200 rounded p-2">
+                          <div className="uppercase tracking-wider text-yellow-700">Next</div>
+                          <div className="font-black text-yellow-900 text-base leading-none mt-1">{maxStageReached ? "MAX" : `S${nextStageNode}`}</div>
+                        </div>
+                        <div className="bg-white border border-yellow-200 rounded p-2">
+                          <div className="uppercase tracking-wider text-yellow-700">Done</div>
+                          <div className="font-black text-yellow-900 text-base leading-none mt-1">{sheetsCompleted}</div>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[11px] mt-2">
+                        <div className="bg-white border border-yellow-200 rounded px-2 py-1.5">
+                          <div className="font-bold text-yellow-900">🥚 Gate {Math.floor(eggs)}/{nextEggGoal}</div>
+                          <div className="h-1.5 bg-yellow-200 rounded mt-1 overflow-hidden"><div className="h-full bg-yellow-500" style={{ width: `${sheetEggProgress * 100}%` }}></div></div>
+                        </div>
+                        <div className="bg-white border border-yellow-200 rounded px-2 py-1.5">
+                          <div className="font-bold text-yellow-900">📒 Gate {sheetsCompleted}/{nextSheetGoal}</div>
+                          <div className="h-1.5 bg-yellow-200 rounded mt-1 overflow-hidden"><div className="h-full bg-emerald-500" style={{ width: `${sheetLedgerProgress * 100}%` }}></div></div>
+                        </div>
+                      </div>
+                      <div className="mt-2 p-2 bg-white border border-yellow-200 rounded">
+                        <div className="text-[10px] font-bold text-yellow-800 uppercase mb-1">Milestone Path</div>
+                        <div className="flex items-center gap-1">
+                          {SHEET_STAGE_MILESTONES.map((stageNo, idx) => {
+                            const completed = stageNo < currentMilestone;
+                            const current = stageNo === currentMilestone;
+                            const locked = stageNo > ledgerLevel;
+                            return (
+                              <React.Fragment key={stageNo}>
+                                <div className="flex flex-col items-center min-w-[48px]">
+                                  <div className={`h-7 w-7 rounded-full border-2 text-[10px] font-black flex items-center justify-center ${
+                                    current ? "bg-emerald-400 text-emerald-950 border-emerald-600" :
+                                    completed ? "bg-yellow-300 text-yellow-900 border-yellow-500" :
+                                    locked ? "bg-slate-200 text-slate-500 border-slate-300" :
+                                    "bg-yellow-100 text-yellow-800 border-yellow-300"
+                                  }`}>{stageNo}</div>
+                                </div>
+                                {idx < SHEET_STAGE_MILESTONES.length - 1 && (
+                                  <div className={`h-1 flex-1 rounded ${completed ? "bg-yellow-500" : "bg-yellow-200"}`}></div>
+                                )}
+                              </React.Fragment>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                  {sheetJob.requiredActions.length > 0 && (
+                    <div className="mt-3 p-3 rounded border border-yellow-200 bg-yellow-100/70">
+                      <div className="text-xs font-bold uppercase tracking-wider text-yellow-800 mb-2">Checklist</div>
+                      <div className="text-sm text-yellow-900 space-y-1">
+                        {sheetJob.requiredActions.map(action => (
+                          <div key={action} className={sheetActions[action] ? "text-green-700 font-bold" : ""}>
+                            {sheetActions[action] ? "✓" : "○"} {SHEET_ACTION_LABELS[action]}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div className="bg-yellow-100 p-4 border-t border-yellow-200 flex justify-between items-center shrink-0">
+                  <span className="text-xs font-bold text-yellow-800 uppercase">Est. Payout:</span>
+                  <span className="font-bold text-base md:text-lg text-yellow-900 bg-yellow-300 px-3 py-1 rounded shadow-sm">
+                    {currentSheetPayout.eggs} 🥚 | {currentSheetPayout.ammo} 💥
+                  </span>
+                </div>
+              </div>
+
+              {/* Spreadsheet App */}
+              <div className="flex-1 min-h-0 flex flex-col md:h-full min-w-0">
+                <div className="bg-white shadow-2xl border border-slate-300 rounded-xl flex flex-col flex-1 min-h-0 overflow-hidden">
+                  <div className="bg-[#f8fbf8] border-b border-slate-200 px-3 py-2 flex items-center gap-3 shrink-0">
+                    <div className="bg-green-600 text-white p-1.5 rounded"><Table size={16}/></div>
+                    <div className="font-semibold text-sm text-slate-800">ledger_v{waveIdx+1}.xlsx</div>
+                    <div className="text-xs text-slate-500">Saved</div>
+                  </div>
+                  <div className="bg-white border-b border-slate-200 px-3 py-1.5 flex items-center gap-4 text-xs text-slate-600 shrink-0">
+                    {SHEET_MENU_ITEMS.map(item => <span key={item} className="hover:text-slate-900 cursor-default">{item}</span>)}
+                  </div>
+                  <div className="bg-[#f1f3f4] border-b border-slate-300 px-3 py-2 flex items-center gap-2 shrink-0">
+                    <div className="w-14 px-2 py-1 rounded border border-[#dadce0] bg-white text-xs font-mono text-slate-700 text-center">{activeSheetCell || "-"}</div>
+                    <div className="text-xs font-semibold text-slate-500 px-1">fx</div>
+                    <input
+                      type="text"
+                      value={activeSheetCell ? activeCellValue : ""}
+                      onChange={(e) => {
+                        if (activeSheetCell && !activeCellLocked) setCellValue(activeSheetCell, e.target.value);
+                      }}
+                      readOnly={!activeSheetCell || activeCellLocked}
+                      placeholder={activeSheetCell ? (activeCellLocked ? "Locked cell" : "Edit selected cell...") : "Select a cell to edit"}
+                      className="flex-1 px-3 py-1.5 rounded border border-[#dadce0] bg-white text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#1a73e8] read-only:bg-slate-100 read-only:text-slate-500"
+                    />
+                  </div>
+                  <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 shrink-0 min-h-[56px]">
+                    {contextualFormulaHelp ? (
+                      <div>
+                        <div className="text-[11px] uppercase tracking-wider text-slate-600 font-bold mb-1">Formula helper · {contextualFormulaHelp.cell}</div>
+                        <div className="flex flex-wrap gap-2">
+                          {contextualFormulaHelp.tips.map((tip) => (
+                            <div key={tip.token} className="px-2 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-700">
+                              <span className="font-black">{tip.token}</span> {tip.meaning}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500 pt-1">Hover or click a formula cell to see quick help.</div>
+                    )}
+                  </div>
+                  <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="px-2 py-1 border border-slate-300 rounded bg-white text-xs font-mono text-slate-700">
+                        Rows: {selectedRows.length > 0 ? selectedRows.join(",") : "None"}
+                      </div>
+                      <div className="h-5 w-px bg-slate-300"></div>
+                      <button title="Bold header row" onClick={() => applySheetToolbarAction("boldHeaders")} className={`h-7 w-7 rounded-md border border-transparent text-sm font-black ${sheetActions.boldHeaders ? "bg-[#e8f0fe] text-[#1a73e8]" : "text-slate-700 hover:bg-[#f1f3f4]"}`}>B</button>
+                      <button title="Apply borders" onClick={() => applySheetToolbarAction("borders")} className={`h-7 w-7 rounded-md border border-transparent text-sm font-black ${sheetActions.borders ? "bg-[#e8f0fe] text-[#1a73e8]" : "text-slate-700 hover:bg-[#f1f3f4]"}`}>▦</button>
+                      <div className="h-5 w-px bg-slate-300"></div>
+                      <button title="Currency format on values" onClick={() => applySheetToolbarAction("currencyFormat")} className={`h-7 w-7 rounded-md border border-transparent text-sm font-black ${sheetActions.currencyFormat ? "bg-[#e8f0fe] text-[#1a73e8]" : "text-slate-700 hover:bg-[#f1f3f4]"}`}>$</button>
+                      <button title="Highlight totals rows" onClick={() => applySheetToolbarAction("highlightTotals")} className={`h-7 w-7 rounded-md border border-transparent text-sm font-black ${sheetActions.highlightTotals ? "bg-[#e8f0fe] text-[#1a73e8]" : "text-slate-700 hover:bg-[#f1f3f4]"}`}>Σ</button>
+                      <div className="h-5 w-px bg-slate-300"></div>
+                      <button title="Insert chart from rows 2-5" onClick={() => applySheetToolbarAction("chartInserted")} className={`h-7 w-7 rounded-md border border-transparent text-sm font-black ${sheetActions.chartInserted ? "bg-[#e8f0fe] text-[#1a73e8]" : "text-slate-700 hover:bg-[#f1f3f4]"}`}>📊</button>
+                    </div>
+                  </div>
+                  <div className="flex-1 min-h-[320px] overflow-y-auto bg-white">
+                    <table className="w-full text-left border-collapse font-sans text-sm md:text-base text-slate-800">
+                      <thead>
+                        <tr>
+                          <th className="border-b border-r border-[#e0e0e0] bg-[#f8f9fa] p-2 w-12 text-center text-[#5f6368] font-bold"></th>
+                          {visibleSheetColumns.map(col => {
+                            const isActiveColumn = activeCellMeta?.col === col;
+                            return (
+                              <th
+                                key={col}
+                                className={`border-b border-r last:border-r-0 border-[#e0e0e0] p-2 md:p-3 text-center text-sm font-bold ${
+                                  isActiveColumn ? "bg-[#e8f0fe] text-[#1a73e8]" : "bg-[#f8f9fa] text-[#5f6368]"
+                                }`}
+                                style={{ width: `${100 / visibleSheetColumns.length}%` }}
+                              >
+                                {col}
+                              </th>
+                            );
+                          })}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleSheetRows.map(r => {
+                          const isTotalsRow = r >= 6;
+                          const isSelectedRow = selectedRows.includes(r);
+                          const isActiveRow = activeCellMeta?.row === r;
+                          return (
+                            <tr key={r} className={`${sheetActions.highlightTotals && isTotalsRow ? 'bg-yellow-50' : ''} ${isSelectedRow ? 'bg-blue-50/70' : ''}`}>
+                              <td className={`border-b border-r border-[#e0e0e0] p-0 text-center text-slate-500 font-semibold ${
+                                isActiveRow ? "bg-[#e8f0fe]" : "bg-[#f8f9fa]"
+                              }`}>
+                                <button
+                                  onClick={() => toggleSheetRow(r)}
+                                  className={`w-full h-full py-2 text-sm font-semibold transition-colors ${
+                                    isSelectedRow ? "bg-blue-100 text-blue-700" :
+                                    isActiveRow ? "text-[#1a73e8]" :
+                                    "hover:bg-slate-300 text-slate-600"
+                                  }`}
+                                  title={`Select row ${r}`}
+                                >
+                                  {r}
+                                </button>
+                              </td>
+                              {visibleSheetColumns.map(col => {
+                                const cell = `${col}${r}`;
+                                const locked = isCellLocked(cell);
+                                const value = getCellValue(cell);
+                                const isHeaderRow = r === 1;
+                                const hasFormulaTarget = normalizeEntry(sheetJob.target[cell] || "").startsWith("=");
+                                const defaultPlaceholder = col === 'A' ? 'Text' : hasFormulaTarget ? '=FORMULA(...)' : '0';
+                                const placeholder = sheetJob.hints[cell] || (isHeaderRow ? '' : defaultPlaceholder);
+                                const isActiveCell = activeSheetCell === cell;
+
+                                return (
+                                  <td key={cell} className={`border-b border-r last:border-r-0 border-[#e0e0e0] p-0 relative ${sheetActions.borders ? 'shadow-[inset_0_0_0_1px_rgba(71,85,105,0.35)]' : ''}`}>
+                                    <input
+                                      type="text"
+                                      readOnly={locked}
+                                      ref={(el) => {
+                                        if (el) inputRefs.current[cell] = el;
+                                        else delete inputRefs.current[cell];
+                                      }}
+                                      value={value}
+                                      onChange={(e) => setCellValue(cell, e.target.value)}
+                                      onFocus={() => setActiveSheetCell(cell)}
+                                      onMouseEnter={() => {
+                                        if (!activeSheetCell) setHoveredSheetCell(cell);
+                                      }}
+                                      onMouseLeave={() => {
+                                        if (!activeSheetCell) setHoveredSheetCell(prev => (prev === cell ? null : prev));
+                                      }}
+                                      onKeyDown={(e) => handleSheetCellKeyDown(e, cell)}
+                                      className={`block w-full min-h-[52px] p-2 md:p-3 outline-none relative text-base md:text-lg transition-colors ${
+                                        col === 'A' ? 'font-sans' : 'font-mono'
+                                      } ${
+                                        locked
+  ? 'bg-slate-50 text-slate-500 font-medium select-none'
+  : 'bg-white hover:bg-slate-50 focus:bg-blue-50'
+                                      } ${
+                                        sheetActions.boldHeaders && isHeaderRow ? 'font-black text-slate-800' : ''
+                                      } ${
+                                        sheetActions.currencyFormat && col === 'C' ? 'text-emerald-700' : ''
+                                      } ${
+                                        isSelectedRow && !isActiveCell ? 'bg-[#e8f0fe]' : ''
+                                      } ${
+                                        isActiveCell ? 'z-10 ring-2 ring-[#1a73e8] bg-[#e8f0fe]' : ''
+                                      }`}
+                                      placeholder={placeholder}
+                                    />
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="border-t border-slate-200 bg-[#f8f9fa] px-3 py-2 flex items-center gap-2 shrink-0">
+                    <button className="h-7 w-7 rounded-full border border-slate-300 bg-white text-slate-600 text-sm font-bold">+</button>
+                    <div className="px-3 py-1.5 rounded-t border border-[#dadce0] border-b-0 bg-white text-[#188038] text-xs font-bold">Sheet1</div>
+                  </div>
+                  <div className="border-t border-slate-200 bg-slate-50 p-2 md:p-3 h-[110px] shrink-0 overflow-y-auto">
+                    {sheetJob.requiredActions.length > 0 ? (
+                      <div>
+                        <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Required Formatting Checks</div>
+                        <div className="text-xs text-slate-700 space-y-1">
+                          {sheetJob.requiredActions.map(action => (
+                            <div key={action} className={sheetActions[action] ? "text-green-700 font-semibold" : "text-slate-600"}>
+                              {sheetActions[action] ? "✓" : "○"} {SHEET_ACTION_LABELS[action]}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-400">No formatting check on this stage.</div>
+                    )}
+                    {sheetActions.chartInserted && (
+                      <div className="mt-2 border border-slate-300 rounded p-2 bg-white">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Chart Preview</div>
+                        <div className="flex items-end gap-2 h-12">
+                          {[2, 3, 4, 5].map(row => {
+                            const raw = Number(getCellValue(`B${row}`));
+                            const safe = Number.isFinite(raw) ? raw : 0;
+                            const h = Math.max(6, Math.min(48, safe));
+                            return <div key={row} className="bg-blue-400 w-6 rounded-t" style={{ height: `${h}px` }}></div>;
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Feedback & Submit row */}
+                <div className="flex items-center justify-between mt-4 shrink-0">
+                  <div className="flex-1 mr-4 min-h-[58px]">
+                    {feedback && (
+                      <div className={`p-2 md:p-3 rounded-lg font-bold flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 text-sm md:text-base ${feedback.type === 'success' ? 'bg-green-100 text-green-800 border border-green-300' : 'bg-red-100 text-red-800 border border-red-300'}`}>
+                        {feedback.type === 'success' ? <CheckCircle2 size={18}/> : <XCircle size={18}/>}
+                        <span className="whitespace-nowrap overflow-hidden text-ellipsis block">{feedback.msg}</span>
+                      </div>
+                    )}
+                    <div className="text-[11px] text-slate-500 mt-2">
+                      Combo bonus every 3 clean ledgers. Adaptive assist activates after 2 fails.
+                    </div>
+	                  </div>
+	                  <div className="text-[11px] text-slate-500 mr-3 whitespace-nowrap hidden md:block">Enter = submit • ↑ ↓ ← → = navigate editable cells</div>
+	                  <button onClick={submitLedger} className="bg-green-600 hover:bg-green-500 text-white font-bold py-3 px-6 md:py-4 md:px-8 rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-95 text-base md:text-lg whitespace-nowrap">
+	                    <Send size={18}/> Submit Ledger
+	                  </button>
+                </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* TAB 2: WORD PROCESSOR (Realistic UI) */}
+          {activeTab === 'doc' && docsUnlocked && (
+             <div className="w-full max-w-6xl flex flex-col md:flex-row gap-4 md:gap-6 md:h-full">
+              
+             {/* Intel Side Panel */}
+             <div className="w-full md:w-80 lg:w-96 shrink-0 bg-blue-50 border-2 border-blue-300 rounded-xl shadow-lg flex flex-col overflow-hidden md:h-full">
+               <div className="bg-blue-300 p-3 text-blue-900 font-bold uppercase tracking-widest flex items-center gap-2 text-sm border-b-2 border-blue-400 shrink-0">
+                 <FileText size={18} /> Editorial Brief
+               </div>
+	               <div className="p-4 md:p-5 flex-1 overflow-y-auto">
+	                 <p className="text-sm text-blue-800 mb-3 md:mb-4">Draft the document precisely according to these guidelines to earn Influence.</p>
+                   <div className="mb-3 p-3 rounded border border-blue-200 bg-blue-100/60">
+                     <div className="text-xs uppercase tracking-wider font-bold text-blue-900">Doc Stage {docJob.stage}/{DOC_STAGE_NAMES.length}</div>
+                     <div className="text-sm font-bold text-blue-900 mt-1">{docJob.stageName}</div>
+                     <div className="text-[11px] text-blue-800 mt-1">{docJob.stageSummary}</div>
+                     <div className="text-[11px] text-blue-800 mt-1">Stage perks: +{Math.max(0, (docLevel - 1) * 2)} Influence/doc{docMasteryPassiveRate > 0 ? ` • +${docMasteryPassiveRate.toFixed(2)}/s passive Influence` : ""}</div>
+                     <div className="text-[11px] text-blue-900 mt-2">Docs Gate: {docsCompleted} / {nextDocGoal}</div>
+                     <div className="h-2 bg-blue-200 rounded overflow-hidden mt-1">
+                       <div className="h-full bg-blue-500" style={{ width: `${docProgress * 100}%` }}></div>
+                     </div>
+                     <div className="text-[11px] text-blue-900 mt-2">Sheet Gate: {maxSheetStageCleared} / {nextDocSheetGoal}</div>
+                     <div className="h-2 bg-blue-200 rounded overflow-hidden mt-1">
+                       <div className="h-full bg-emerald-500" style={{ width: `${docSheetProgress * 100}%` }}></div>
+                     </div>
+                     <div className="text-[11px] text-blue-900 mt-2">
+                       {maxDocStageReached ? "All document stages mastered." : `Next doc stage unlock: ${nextDocGoal} docs and Sheet Stage ${nextDocSheetGoal}.`}
+                     </div>
+                     <div className="grid gap-1 mt-2" style={{ gridTemplateColumns: `repeat(${DOC_STAGE_NAMES.length}, minmax(0, 1fr))` }}>
+                       {DOC_STAGE_NAMES.map((name, idx) => {
+                         const stageNo = idx + 1;
+                         const completed = stageNo <= currentDocStageNode;
+                         const current = stageNo === docJob.stage;
+                         return (
+                           <div
+                             key={name}
+                             className={`h-6 rounded text-[10px] font-bold flex items-center justify-center border ${
+                               current ? "bg-blue-500 text-white border-blue-700" :
+                               completed ? "bg-blue-200 text-blue-900 border-blue-400" :
+                               "bg-slate-100 text-slate-500 border-slate-300"
+                             }`}
+                           >
+                             {stageNo}
+                           </div>
+                         );
+                       })}
+                     </div>
+                   </div>
+	                 <pre className="font-mono text-sm md:text-base text-slate-800 whitespace-pre-wrap bg-white p-3 md:p-4 border border-blue-200 rounded shadow-inner leading-relaxed">
+	                   {docJob.intel}
+	                 </pre>
+	               </div>
+               <div className="bg-blue-100 p-4 border-t border-blue-200 flex justify-between items-center shrink-0">
+                 <span className="text-xs font-bold text-blue-800 uppercase">Est. Payout:</span>
+                 <span className="font-bold text-base md:text-lg text-blue-900 bg-blue-300 px-3 py-1 rounded shadow-sm">
+                   {currentDocPayout} 🌟
+                 </span>
+               </div>
+             </div>
+
+             {/* The Doc App (Realistic Google Docs style) */}
+             <div className="flex-1 flex flex-col md:h-full min-w-0 bg-slate-100 rounded-xl border border-slate-300 shadow-inner overflow-hidden relative">
+               
+               {/* Menu Bar */}
+               <div className="bg-white border-b border-slate-200 p-2 flex items-center gap-4 shrink-0 text-sm">
+                 <div className="bg-blue-500 text-white p-1.5 rounded shadow-sm"><FileText size={20}/></div>
+                 <div className="flex flex-col">
+                   <div className="font-medium text-slate-800 px-1">public_notice_vFinal.docx</div>
+                   <div className="flex gap-3 text-slate-500 text-xs mt-1 px-1">
+                     <span className="hover:text-slate-800 cursor-pointer">File</span>
+                     <span className="hover:text-slate-800 cursor-pointer">Edit</span>
+                     <span className="hover:text-slate-800 cursor-pointer">View</span>
+                     <span className="hover:text-slate-800 cursor-pointer">Insert</span>
+                     <span className="hover:text-slate-800 cursor-pointer">Format</span>
+                   </div>
+                 </div>
+               </div>
+
+               {/* Formatting Toolbar */}
+               <div className="bg-[#edf2fa] border-b border-slate-300 p-1.5 flex items-center gap-1 shrink-0 px-4">
+                 <select className="bg-transparent border border-transparent hover:border-slate-300 rounded p-1 text-sm font-sans text-slate-700 outline-none w-24">
+                   <option>Arial</option>
+                   <option>Times New Roman</option>
+                 </select>
+                 <div className="h-4 w-px bg-slate-300 mx-2"></div>
+	                 <button title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)" onClick={() => setDocData({...docData, isBold: !docData.isBold})} className={`p-1.5 rounded ${docData.isBold ? 'bg-blue-100 text-blue-700 shadow-inner' : 'hover:bg-slate-200 text-slate-600'}`}>
+	                   <Bold size={16}/>
+	                 </button>
+	                 <button title="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)" className="p-1.5 rounded hover:bg-slate-200 text-slate-600"><Italic size={16}/></button>
+	                 <button title="Underline (Ctrl+U)" aria-label="Underline (Ctrl+U)" className="p-1.5 rounded hover:bg-slate-200 text-slate-600"><Underline size={16}/></button>
+	                 <div className="h-4 w-px bg-slate-300 mx-2"></div>
+	                 <button title="Align left" aria-label="Align left" className="p-1.5 rounded hover:bg-slate-200 text-slate-600"><AlignLeft size={16}/></button>
+	                 <button title="Align center" aria-label="Align center" className="p-1.5 rounded hover:bg-slate-200 text-slate-600"><AlignCenter size={16}/></button>
+	                 <button title="Align right" aria-label="Align right" className="p-1.5 rounded hover:bg-slate-200 text-slate-600"><AlignRight size={16}/></button>
+	                 <div className="h-4 w-px bg-slate-300 mx-2"></div>
+	                 <button title="Bulleted list" aria-label="Bulleted list" onClick={() => setDocData({...docData, isList: !docData.isList})} className={`p-1.5 rounded ${docData.isList ? 'bg-blue-100 text-blue-700 shadow-inner' : 'hover:bg-slate-200 text-slate-600'}`}>
+	                   <List size={16}/>
+	                 </button>
+               </div>
+               
+               {/* Document Canvas Area */}
+               <div className="flex-1 overflow-y-auto bg-slate-100 p-4 md:p-8 flex justify-center">
+                  {/* The A4 Paper */}
+                  <div className="bg-white shadow-lg border border-slate-200 w-full max-w-2xl min-h-[600px] p-8 md:p-12 flex flex-col transition-all cursor-text">
+                    <input 
+                      type="text" 
+                      placeholder="Title" 
+                      value={docData.title}
+                      onChange={e => setDocData({...docData, title: e.target.value})}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          submitDoc();
+                        }
+                      }}
+                      className="text-3xl font-bold w-full outline-none bg-transparent pb-4 text-center placeholder-slate-300 border-b border-transparent hover:border-slate-100 focus:border-blue-100 transition-colors shrink-0"
+                    />
+                    <div className="flex flex-1 relative group mt-4">
+                       {docData.isList && <div className="w-8 pt-[2px] text-slate-800 select-none text-xl shrink-0 leading-relaxed text-center">•</div>}
+                       <textarea 
+                         value={docData.body}
+                         onChange={e => setDocData({...docData, body: e.target.value})}
+                         onKeyDown={e => {
+                           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                             e.preventDefault();
+                             submitDoc();
+                           }
+                         }}
+                         placeholder="Start typing... (Ctrl+Enter to publish)"
+                         className={`flex-1 h-full resize-none bg-transparent outline-none border-none placeholder-slate-300 text-lg leading-relaxed ${docData.isBold ? 'font-bold' : ''}`}
+                       />
+                    </div>
+                  </div>
+               </div>
+
+               {/* Feedback & Submit row (Floating over canvas or absolute bottom) */}
+               <div className="absolute bottom-0 left-0 right-0 bg-white/90 backdrop-blur border-t border-slate-200 p-4 flex items-center justify-between shadow-[0_-10px_15px_-3px_rgba(0,0,0,0.05)]">
+                 <div className="flex-1 mr-4">
+                   {feedback && (
+                     <div className={`p-2 rounded-lg font-bold flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 text-sm ${feedback.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                       {feedback.type === 'success' ? <CheckCircle2 size={16}/> : <XCircle size={16}/>}
+                       {feedback.msg}
+                     </div>
+                   )}
+                 </div>
+                 <button onClick={submitDoc} className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-8 rounded shadow flex items-center gap-2 transition-transform active:scale-95 text-base whitespace-nowrap">
+                   <Send size={18}/> Publish Doc
+                 </button>
+               </div>
+             </div>
+           </div>
+          )}
+
+          {/* TAB 3: UPGRADES / SHOP */}
+          {activeTab === 'shop' && (
+             <div className="w-full max-w-4xl bg-white rounded-2xl shadow-xl border border-slate-300 p-6 md:p-8 md:h-full overflow-y-auto">
+                <div className="flex justify-between items-center mb-8 border-b border-slate-200 pb-4">
+                  <div>
+                    <h2 className="text-3xl font-bold text-slate-800 flex items-center gap-3">
+                      <ShoppingCart className="text-yellow-500" size={32}/> Store & Upgrades
+                    </h2>
+                    <p className="text-slate-500 mt-2">Mix active payout upgrades with passive generators unlocked by sheet/doc mastery.</p>
+                  </div>
+                  <div className="text-right bg-slate-100 p-4 rounded-xl border border-slate-200">
+                    <div className="text-xs font-bold text-slate-500 uppercase tracking-widest">Global Multiplier</div>
+                    <div className="text-3xl font-mono text-blue-600 font-bold">x{infMultDisplay}</div>
+                  </div>
+                </div>
+
+	                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="col-span-1 md:col-span-2 bg-slate-900 rounded-xl border border-slate-700 p-6 flex flex-col md:flex-row justify-between items-center gap-4">
+                    <div>
+                      <h3 className="font-bold text-2xl text-white">Endgame Nuke Protocol</h3>
+                      <p className="text-slate-300 text-sm mt-1">Complete every Spreadsheet and Document stage to unlock a one-time board reset nuke.</p>
+                      <p className="text-slate-400 text-xs mt-2">Progress: Sheets {maxSheetStageCleared}/{LEDGER_STAGE_THRESHOLDS.length} • Docs {maxDocStageCleared}/{DOC_STAGE_NAMES.length}</p>
+                    </div>
+                    <button
+                      onClick={launchFinalNuke}
+                      disabled={!nukeUnlocked || nukeLaunched}
+                      className="w-full md:w-auto bg-rose-600 hover:bg-rose-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-bold py-3 px-6 rounded-lg"
+                    >
+                      {nukeLaunched ? "Nuke Deployed" : nukeUnlocked ? "Launch Nuke" : "Locked"}
+                    </button>
+                  </div>
+	                  
+	                  {/* Entity: Chooks */}
+	                  <div className="bg-slate-50 rounded-xl border border-slate-200 p-6 flex flex-col justify-between">
+                     <div className="flex justify-between items-start mb-4">
+                        <div className="flex gap-4">
+                          <div className="bg-yellow-100 p-3 rounded-lg text-3xl shadow-inner border border-yellow-200">🐔</div>
+                          <div>
+                            <h3 className="font-bold text-xl text-slate-800">Data Chook</h3>
+                            <p className="text-slate-500 text-sm">Adds <span className="font-bold text-yellow-600">+15 Eggs</span> to every Ledger payout.</p>
+                            <p className="text-slate-700 font-bold mt-1 text-sm">Owned: {chooks}</p>
+                          </div>
+                        </div>
+                     </div>
+                     <button onClick={() => buyUpgrade('chook')} disabled={eggs < (10 + chooks * 15)} className="w-full bg-slate-800 hover:bg-slate-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                       <span>Hire Chook</span>
+                       <span className="font-mono bg-black/30 px-2 py-1 rounded text-yellow-300">Cost: {10 + chooks * 15} 🥚</span>
+                     </button>
+                  </div>
+
+                  {/* Entity: Turrets */}
+                  <div className="bg-slate-50 rounded-xl border border-slate-200 p-6 flex flex-col justify-between">
+                     <div className="flex justify-between items-start mb-4">
+                        <div className="flex gap-4">
+                          <div className="bg-red-100 p-3 rounded-lg text-3xl shadow-inner border border-red-200">🔫</div>
+                          <div>
+                            <h3 className="font-bold text-xl text-slate-800">Potato Turret</h3>
+                            <p className="text-slate-500 text-sm">Adds <span className="font-bold text-red-600">+10 Ammo</span> to every Ledger payout.</p>
+                            <p className="text-slate-700 font-bold mt-1 text-sm">Owned: {turrets}</p>
+                          </div>
+                        </div>
+                     </div>
+                     <button onClick={() => buyUpgrade('turret')} disabled={eggs < (50 + turrets * 30)} className="w-full bg-slate-800 hover:bg-slate-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                       <span>Build Turret</span>
+                       <span className="font-mono bg-black/30 px-2 py-1 rounded text-yellow-300">Cost: {50 + turrets * 30} 🥚</span>
+                     </button>
+                  </div>
+
+                  {/* Passive Eggs */}
+                  <div className="bg-emerald-50 rounded-xl border border-emerald-200 p-6 flex flex-col justify-between">
+                     <div className="flex justify-between items-start mb-4">
+                        <div className="flex gap-4">
+                          <div className="bg-emerald-100 p-3 rounded-lg text-3xl shadow-inner border border-emerald-200">⚙️</div>
+                          <div>
+                            <h3 className="font-bold text-xl text-emerald-900">Auto Coop Feeder</h3>
+                            <p className="text-emerald-700 text-sm">Generates <span className="font-bold">+1.2 Eggs/s</span>.</p>
+                            <p className="text-emerald-800 font-bold mt-1 text-sm">Owned: {autoChooks}</p>
+                            <p className="text-emerald-700 text-xs mt-1">Unlock: clear Sheet Stage 3</p>
+                          </div>
+                        </div>
+                     </div>
+                     <button onClick={() => buyUpgrade('autoChook')} disabled={eggs < autoChookCost || maxSheetStageCleared < 3} className="w-full bg-emerald-700 hover:bg-emerald-600 disabled:bg-emerald-200 disabled:text-emerald-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                       <span>Install Feeder</span>
+                       <span className="font-mono bg-black/25 px-2 py-1 rounded text-emerald-100">Cost: {autoChookCost} 🥚</span>
+                     </button>
+                  </div>
+
+                  {/* Passive Ammo */}
+                  <div className="bg-orange-50 rounded-xl border border-orange-200 p-6 flex flex-col justify-between">
+                     <div className="flex justify-between items-start mb-4">
+                        <div className="flex gap-4">
+                          <div className="bg-orange-100 p-3 rounded-lg text-3xl shadow-inner border border-orange-200">🏭</div>
+                          <div>
+                            <h3 className="font-bold text-xl text-orange-900">Powder Mill</h3>
+                            <p className="text-orange-700 text-sm">Generates <span className="font-bold">+0.75 Ammo/s</span>.</p>
+                            <p className="text-orange-800 font-bold mt-1 text-sm">Owned: {powderMills}</p>
+                            <p className="text-orange-700 text-xs mt-1">Unlock: clear Sheet Stage 5</p>
+                          </div>
+                        </div>
+                     </div>
+                     <button onClick={() => buyUpgrade('powderMill')} disabled={eggs < powderMillCost || maxSheetStageCleared < 5} className="w-full bg-orange-700 hover:bg-orange-600 disabled:bg-orange-200 disabled:text-orange-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                       <span>Build Mill</span>
+                       <span className="font-mono bg-black/25 px-2 py-1 rounded text-orange-100">Cost: {powderMillCost} 🥚</span>
+                     </button>
+                  </div>
+
+                  {/* Passive Influence */}
+                  {docsUnlocked && (
+                    <div className="col-span-1 md:col-span-2 bg-indigo-50 rounded-xl border border-indigo-200 p-6 flex flex-col md:flex-row justify-between items-center gap-6 mt-1">
+                       <div className="flex gap-4 items-center">
+                          <div className="bg-indigo-100 p-3 rounded-lg text-3xl shadow-inner border border-indigo-200">🗞️</div>
+                          <div>
+                            <h3 className="font-bold text-xl text-indigo-900">Night Press Team</h3>
+                            <p className="text-indigo-700 text-sm">Generates <span className="font-bold">+0.35 Influence/s</span>.</p>
+                            <p className="text-indigo-900 font-bold mt-1 text-sm">Owned: {pressTeams}</p>
+                            <p className="text-indigo-700 text-xs mt-1">Unlock: clear Sheet Stage 6 and publish 3 docs</p>
+                          </div>
+                       </div>
+                       <button onClick={() => buyUpgrade('pressTeam')} disabled={eggs < pressTeamCost || maxSheetStageCleared < 6 || docsCompleted < 3} className="w-full md:w-auto bg-indigo-700 hover:bg-indigo-600 disabled:bg-indigo-200 disabled:text-indigo-500 text-white font-bold py-3 px-6 rounded-lg flex justify-between md:justify-center items-center gap-4 transition-colors">
+                         <span>Hire Team</span>
+                         <span className="font-mono bg-black/25 px-2 py-1 rounded text-indigo-100 text-sm">Cost: {pressTeamCost} 🥚</span>
+                       </button>
+                    </div>
+                  )}
+
+                  {/* Automation Upgrade: Macro */}
+                  {!autoItemsUnlocked && (
+                    <div className="col-span-1 md:col-span-2 bg-green-50 rounded-xl border-2 border-green-200 p-6 flex flex-col md:flex-row justify-between items-center gap-6 mt-2">
+                       <div className="flex gap-4 items-center">
+                          <div className="bg-green-500 text-white p-4 rounded-full shadow-lg"><Zap size={32}/></div>
+                          <div>
+                            <h3 className="font-bold text-2xl text-green-900">Item Macro Protocol</h3>
+                            <p className="text-green-800">Automates column A. Item names are pre-filled from early multi-row stages onward.</p>
+                            <p className="text-green-700 text-xs mt-2">Requires: clear Sheet Stage 2</p>
+                            <p className="text-green-700 text-xs">Progress: Stage {maxSheetStageCleared}/2</p>
+                          </div>
+                       </div>
+                       <button onClick={() => buyUpgrade('autoItems')} disabled={eggs < autoItemsCost || maxSheetStageCleared < 2} className="shrink-0 bg-green-600 hover:bg-green-500 disabled:bg-green-300 text-white font-bold py-4 px-8 rounded-xl shadow-lg flex items-center gap-3 transition-colors text-lg">
+                         <span>Install Macro</span>
+                         <span className="font-mono bg-black/20 px-2 py-1 rounded text-yellow-300 text-sm">Cost: {autoItemsCost} 🥚</span>
+                       </button>
+                    </div>
+                  )}
+                  {autoQtyFillLevel < 1 && (
+                    <div className="bg-lime-50 rounded-xl border border-lime-200 p-6 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-xl text-lime-900">Row Fill I</h3>
+                        <p className="text-lime-700 text-sm mt-1">Auto-fills the first quantity row each ledger.</p>
+                        <p className="text-lime-700 text-xs mt-2">Unlock: clear Sheet Stage 3</p>
+                      </div>
+                      <button onClick={() => buyUpgrade('autoQty1')} disabled={eggs < autoQty1Cost || maxSheetStageCleared < 3} className="mt-4 w-full bg-lime-700 hover:bg-lime-600 disabled:bg-lime-200 disabled:text-lime-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                        <span>Install</span>
+                        <span className="font-mono bg-black/25 px-2 py-1 rounded text-lime-100">Cost: {autoQty1Cost} 🥚</span>
+                      </button>
+                    </div>
+                  )}
+                  {autoQtyFillLevel < 2 && (
+                    <div className="bg-lime-50 rounded-xl border border-lime-200 p-6 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-xl text-lime-900">Row Fill II</h3>
+                        <p className="text-lime-700 text-sm mt-1">Auto-fills two quantity rows per ledger.</p>
+                        <p className="text-lime-700 text-xs mt-2">Unlock: clear Sheet Stage 4</p>
+                        <p className="text-lime-700 text-xs">Requires Row Fill I.</p>
+                      </div>
+                      <button onClick={() => buyUpgrade('autoQty2')} disabled={eggs < autoQty2Cost || maxSheetStageCleared < 4 || autoQtyFillLevel < 1} className="mt-4 w-full bg-lime-700 hover:bg-lime-600 disabled:bg-lime-200 disabled:text-lime-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                        <span>Upgrade</span>
+                        <span className="font-mono bg-black/25 px-2 py-1 rounded text-lime-100">Cost: {autoQty2Cost} 🥚</span>
+                      </button>
+                    </div>
+                  )}
+                  {autoQtyFillLevel < 3 && (
+                    <div className="bg-lime-50 rounded-xl border border-lime-200 p-6 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-xl text-lime-900">Row Fill III</h3>
+                        <p className="text-lime-700 text-sm mt-1">Auto-fills three quantity rows per ledger.</p>
+                        <p className="text-lime-700 text-xs mt-2">Unlock: clear Sheet Stage 6</p>
+                        <p className="text-lime-700 text-xs">Requires Row Fill II.</p>
+                      </div>
+                      <button onClick={() => buyUpgrade('autoQty3')} disabled={eggs < autoQty3Cost || maxSheetStageCleared < 6 || autoQtyFillLevel < 2} className="mt-4 w-full bg-lime-700 hover:bg-lime-600 disabled:bg-lime-200 disabled:text-lime-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                        <span>Upgrade</span>
+                        <span className="font-mono bg-black/25 px-2 py-1 rounded text-lime-100">Cost: {autoQty3Cost} 🥚</span>
+                      </button>
+                    </div>
+                  )}
+                  {!autoValueColumnUnlocked && (
+                    <div className="bg-cyan-50 rounded-xl border border-cyan-200 p-6 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-xl text-cyan-900">Column Sync</h3>
+                        <p className="text-cyan-700 text-sm mt-1">Auto-fills value-column entries (C2:C5) on eligible stages.</p>
+                        <p className="text-cyan-700 text-xs mt-2">Unlock: clear Sheet Stage 6</p>
+                      </div>
+                      <button onClick={() => buyUpgrade('autoValueColumn')} disabled={eggs < autoValueColumnCost || maxSheetStageCleared < 6} className="mt-4 w-full bg-cyan-700 hover:bg-cyan-600 disabled:bg-cyan-200 disabled:text-cyan-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                        <span>Install</span>
+                        <span className="font-mono bg-black/25 px-2 py-1 rounded text-cyan-100">Cost: {autoValueColumnCost} 🥚</span>
+                      </button>
+                    </div>
+                  )}
+                  {!autoFormulaPrimerUnlocked && (
+                    <div className="bg-violet-50 rounded-xl border border-violet-200 p-6 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-xl text-violet-900">Formula Primer</h3>
+                        <p className="text-violet-700 text-sm mt-1">Auto-completes the first formula cell each ledger.</p>
+                        <p className="text-violet-700 text-xs mt-2">Unlock: clear Sheet Stage 7</p>
+                      </div>
+                      <button onClick={() => buyUpgrade('autoFormulaPrimer')} disabled={eggs < autoFormulaPrimerCost || maxSheetStageCleared < 7} className="mt-4 w-full bg-violet-700 hover:bg-violet-600 disabled:bg-violet-200 disabled:text-violet-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                        <span>Install</span>
+                        <span className="font-mono bg-black/25 px-2 py-1 rounded text-violet-100">Cost: {autoFormulaPrimerCost} 🥚</span>
+                      </button>
+                    </div>
+                  )}
+                  {!autoTotalsUnlocked && (
+                    <div className="bg-fuchsia-50 rounded-xl border border-fuchsia-200 p-6 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-xl text-fuchsia-900">Totals Autopilot</h3>
+                        <p className="text-fuchsia-700 text-sm mt-1">Auto-fills formula cells in summary rows (6+).</p>
+                        <p className="text-fuchsia-700 text-xs mt-2">Unlock: clear Sheet Stage 8</p>
+                      </div>
+                      <button onClick={() => buyUpgrade('autoTotals')} disabled={eggs < autoTotalsCost || maxSheetStageCleared < 8} className="mt-4 w-full bg-fuchsia-700 hover:bg-fuchsia-600 disabled:bg-fuchsia-200 disabled:text-fuchsia-500 text-white font-bold py-3 px-4 rounded-lg flex justify-between items-center transition-colors">
+                        <span>Install</span>
+                        <span className="font-mono bg-black/25 px-2 py-1 rounded text-fuchsia-100">Cost: {autoTotalsCost} 🥚</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Special Upgrade: Docs */}
+                  {!docsUnlocked && (
+                    <div className="col-span-1 md:col-span-2 bg-blue-50 rounded-xl border-2 border-blue-200 p-6 flex flex-col md:flex-row justify-between items-center gap-6 mt-2">
+                       <div className="flex gap-4 items-center">
+                          <div className="bg-blue-500 text-white p-4 rounded-full shadow-lg"><FileText size={32}/></div>
+                          <div>
+                            <h3 className="font-bold text-2xl text-blue-900">Unlock PR Department</h3>
+                            <p className="text-blue-800">Unlocks the "Documents" tab. Writing memos generates Influence, multiplying all Ledger payouts.</p>
+                            <p className="text-blue-700 text-xs mt-2">Requires: Sheet Stage 5 and 12 completed ledgers</p>
+                            <p className="text-blue-700 text-xs">Progress: Stage {maxSheetStageCleared}/5 • Ledgers {sheetsCompleted}/12 • Eggs {Math.floor(eggs)}/650</p>
+                          </div>
+                       </div>
+                       <button onClick={() => buyUpgrade('docs')} disabled={!canUnlockDocs} className="shrink-0 bg-blue-600 hover:bg-blue-500 disabled:bg-blue-300 text-white font-bold py-4 px-8 rounded-xl shadow-lg flex items-center gap-3 transition-colors text-lg">
+                         <span>Unlock Dept</span>
+                         <span className="font-mono bg-black/20 px-2 py-1 rounded text-yellow-300 text-sm">Cost: 650 🥚</span>
+                       </button>
+                    </div>
+                  )}
+
+                  {/* Entity: Interns */}
+                  {docsUnlocked && (
+                    <div className="col-span-1 md:col-span-2 bg-blue-50 rounded-xl border border-blue-200 p-6 flex flex-col md:flex-row justify-between items-center gap-6 mt-2">
+                       <div className="flex gap-4 items-center">
+                          <div className="bg-blue-100 p-3 rounded-lg text-3xl shadow-inner border border-blue-200">👩‍💼</div>
+                          <div>
+                            <h3 className="font-bold text-xl text-blue-900">Typing Intern</h3>
+                            <p className="text-blue-700 text-sm">Adds <span className="font-bold text-blue-600">+5 Influence</span> to every Document payout.</p>
+                            <p className="text-blue-900 font-bold mt-1 text-sm">Owned: {interns}</p>
+                          </div>
+                       </div>
+                       <button onClick={() => buyUpgrade('intern')} disabled={eggs < (200 + interns * 75)} className="w-full md:w-auto bg-blue-600 hover:bg-blue-500 disabled:bg-blue-300 disabled:text-blue-100 text-white font-bold py-3 px-6 rounded-lg flex justify-between md:justify-center items-center gap-4 transition-colors">
+                         <span>Hire Intern</span>
+                         <span className="font-mono bg-black/30 px-2 py-1 rounded text-yellow-300 text-sm">Cost: {200 + interns * 75} 🥚</span>
+                       </button>
+                    </div>
+                  )}
+
+                </div>
+             </div>
+          )}
+
+	        </div>
+	      </div>
+        {waveCard && (
+          <div className="pointer-events-none absolute left-1/2 top-16 md:top-20 z-40 wave-card">
+            <div className="bg-slate-900/95 border-2 border-red-500/80 text-white rounded-xl px-5 py-3 shadow-2xl min-w-[240px] text-center">
+              <div className="text-xs uppercase tracking-[0.2em] text-red-300">{waveCard.title}</div>
+              <div className="text-sm font-bold mt-1">{waveCard.subtitle}</div>
+            </div>
+          </div>
+        )}
+        {reflectionPrompt && (
+          <div className="absolute inset-0 z-50 bg-slate-950/70 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <div className="w-full max-w-xl bg-white border-2 border-indigo-200 rounded-2xl shadow-2xl overflow-hidden">
+              <div className="bg-indigo-600 text-white px-5 py-3 font-bold uppercase tracking-widest text-xs">
+                Boss Reflection Choice
+              </div>
+              <div className="p-5">
+                <p className="text-slate-800 font-semibold">{reflectionPrompt.question}</p>
+                <p className="text-xs text-slate-500 mt-1">Choose one reward path:</p>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
+                  <button onClick={() => chooseReflectionUpgrade("ledgerBoost")} className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-3 text-left hover:bg-emerald-100">
+                    <div className="font-bold text-emerald-900 text-sm">Ledger Focus</div>
+                    <div className="text-xs text-emerald-800 mt-1">+5% ledger payout permanently.</div>
+                  </button>
+                  <button onClick={() => chooseReflectionUpgrade("fortify")} className="rounded-lg border border-red-300 bg-red-50 px-3 py-3 text-left hover:bg-red-100">
+                    <div className="font-bold text-red-900 text-sm">Fortify Coop</div>
+                    <div className="text-xs text-red-800 mt-1">-3% breach penalty permanently.</div>
+                  </button>
+                  <button onClick={() => chooseReflectionUpgrade("pressBoost")} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-3 text-left hover:bg-indigo-100">
+                    <div className="font-bold text-indigo-900 text-sm">Press Cadence</div>
+                    <div className="text-xs text-indigo-800 mt-1">+0.1 passive influence/s.</div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+	    </div>
+	  );
+	}
+      const rootEl = document.getElementById('root');
+      createRoot(rootEl).render(<App />);
+    </script>
+  </body>
+</html>
